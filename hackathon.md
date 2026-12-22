@@ -2,7 +2,7 @@
 
 - **Project:** Anneal
 - **Event:** Build Break
-- **What it does:** Your AI says it's done. Anneal presses every button to check. It opens a web app in a real browser, finds what breaks and what does nothing, proves each problem with a test, and tests a fix before showing it.
+- **What it does:** Anneal tests web apps built with AI. It opens the app in a real browser, presses the buttons, and finds the ones that do nothing and the pages that break. Every problem comes with a test you can run. If you add your GitHub repo, Anneal writes a fix and shows it as verified only after that test passes.
 - **Live app:** https://rapid-firefly-283.convex.site
 - **Repo:** https://github.com/Timioni001/anneal
 - **Frontend:** Convex static hosting
@@ -25,7 +25,7 @@
 
 ## Status
 
-The full pipeline has been run with local stand-ins for Firecrawl, Daytona, Sentry and AssemblyAI, a real browser and a real public site. It has not yet run against the live services, because their keys are not set on the deployment.
+The full pipeline has been run with local stand-ins for Firecrawl, Daytona, Sentry and AssemblyAI, a real browser and a real public site. Mapping has since run against the live Firecrawl service, and grouping against live Sentry. A full audit still needs the Daytona and AssemblyAI keys.
 
 ## Log
 

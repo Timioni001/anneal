@@ -211,7 +211,11 @@ export const run = internalAction({
           };
         }),
       });
-      await log(`Found ${map.links.length} URLs and kept the ${ranked.length} that matter most`);
+      await log(
+        map.links.length > ranked.length
+          ? `Found ${map.links.length} URLs and kept the ${ranked.length} that matter most`
+          : `Found ${ranked.length} ${ranked.length === 1 ? "page" : "pages"}`,
+      );
       return null;
     }),
 });

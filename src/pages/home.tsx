@@ -23,7 +23,7 @@ const GIVEN_AWAY = [
   ["Secret keys", "A Stripe, OpenAI or database key inside a file every visitor downloads."],
   ["Private data", "People's phone numbers, addresses or password hashes in an answer sent before anyone signs in."],
   ["Open files", "An .env file or git folder that opens in any browser."],
-  ["Unlocked doors", "An admin page with no sign-in, or an API any website may read as your visitor."],
+  ["Open access", "An admin page with no sign-in, or an API any website may read as your visitor."],
 ] as const;
 
 const PROMISES = [
@@ -86,8 +86,8 @@ export default function Home() {
               <span className="block">Anneal presses every button to check.</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg text-night-muted">
-              Anneal uses your web app the way a visitor would, finds what breaks and what does nothing, and hands you a
-              fix it has already tested.
+              Anneal opens your web app in a real browser. It finds the buttons that do nothing and the pages that
+              break, and proves each one with a test you can run.
             </p>
           </div>
           <AuditForm />
@@ -98,7 +98,7 @@ export default function Home() {
 
       <section aria-labelledby="how" className="shell mt-20 sm:mt-28">
         <h2 id="how" className="max-w-2xl text-title">
-          From a URL to a fix you can trust
+          How it works
         </h2>
         <p className="mt-3 text-ink-2">The cards show an example audit.</p>
         <ol className="mt-8 grid gap-4 lg:grid-cols-3">
@@ -171,7 +171,7 @@ export default function Home() {
       <section aria-labelledby="given-away" className="shell mt-20 grid gap-10 sm:mt-28 lg:grid-cols-[1fr_1.6fr]">
         <div>
           <h2 id="given-away" className="text-title">
-            It checks what your site gives away
+            It checks for leaked keys and private data
           </h2>
           <p className="mt-4 max-w-prose text-ink-2">
             Runs once you prove the site is yours. It only reads, it never attacks, and the results stay out of links

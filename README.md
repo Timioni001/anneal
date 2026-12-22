@@ -2,9 +2,11 @@
 
 Your AI says it's done. Anneal presses every button to check.
 
-Anneal uses your web app the way a visitor would, finds what breaks and what does nothing, and hands you a fix it has already tested. A button that does nothing throws no error, so most teams learn about it from a visitor. Anneal finds it first, in a real browser and by fixed rules.
+Anneal tests web apps built with AI. It opens your app in a real browser, presses the buttons, and finds the ones that do nothing and the pages that break. Every problem comes with a test you can run.
 
-- **Watch** needs only a URL. It maps the site, opens up to 40 pages in a real browser and reports what breaks. Once you verify that the site is yours, it also presses every button, and stops anything a button tries to save or send, and checks what the site gives away: leaked secret keys, open files, private data and unlocked admin pages. Only you can see those results. Every finding has steps, a screenshot and a Playwright test that fails while the bug exists.
+A button that does nothing throws no error, so error tracking has nothing to report and you hear about it from a visitor. Anneal finds it first. Fixed rules decide what is broken. An AI model only writes the fixes.
+
+- **Watch** needs only a URL. It maps the site, opens up to 40 pages in a real browser and reports what breaks. Once you verify that the site is yours, it also presses every button, and stops anything a button tries to save or send, and checks for leaked secret keys, open files, private data and admin pages with no sign-in. Only you can see those results. Every finding has steps, a screenshot and a Playwright test that fails while the bug exists.
 - **Heal** also needs a public GitHub repo. It runs the repo in a sandbox, presses the buttons there if the live site is not verified, reproduces each bug, writes a patch and marks it verified only when the bug's test passes and the repo's own tests still do.
 
 [API.md](API.md) lists the functions a client can call. [ARCHITECTURE.md](ARCHITECTURE.md) explains the pipeline and what each service is for.
