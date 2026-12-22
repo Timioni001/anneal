@@ -12,6 +12,7 @@ import type * as access from "../access.js";
 import type * as audits from "../audits.js";
 import type * as crons from "../crons.js";
 import type * as limits from "../limits.js";
+import type * as node_checkKeys from "../node/checkKeys.js";
 import type * as node_cleanup from "../node/cleanup.js";
 import type * as node_errors from "../node/errors.js";
 import type * as node_grouping from "../node/grouping.js";
@@ -42,6 +43,7 @@ declare const fullApi: ApiFromModules<{
   audits: typeof audits;
   crons: typeof crons;
   limits: typeof limits;
+  "node/checkKeys": typeof node_checkKeys;
   "node/cleanup": typeof node_cleanup;
   "node/errors": typeof node_errors;
   "node/grouping": typeof node_grouping;

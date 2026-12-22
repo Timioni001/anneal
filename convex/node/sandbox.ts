@@ -1,5 +1,5 @@
 "use node";
-import { Daytona, DaytonaNotFoundError, Image, type Sandbox } from "@daytonaio/sdk";
+import { Daytona, DaytonaForbiddenError, DaytonaNotFoundError, Image, type Sandbox } from "@daytonaio/sdk";
 import { SANDBOX_FILES } from "../../shared/generated/sandboxFiles";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -9,6 +9,8 @@ import { AuditError, requireEnv } from "./errors";
 /** Keep in step with the exact version in package.json, so the browser and the client match. */
 const PLAYWRIGHT = "1.63.0";
 const SNAPSHOT = `anneal-playwright-${PLAYWRIGHT.replaceAll(".", "-")}-v1`;
+/** What DAYTONA_API_KEY must be allowed to do. */
+export const DAYTONA_PERMISSIONS = ["write:snapshots", "delete:snapshots", "write:sandboxes", "delete:sandboxes"];
 export const HOME = "/opt/anneal";
 /** Everything a run writes. The repo, results and logs all live here. */
 export const RUN = `${HOME}/run`;
@@ -65,7 +67,11 @@ export async function openSandbox(ctx: ActionCtx, auditId: Id<"audits">, kind: "
       auditId,
       message: "Building the browser image. This happens once and takes a few minutes.",
     }),
-  );
+  ).catch((error: unknown) => {
+    if (error instanceof DaytonaForbiddenError)
+      throw new AuditError(`Daytona refused DAYTONA_API_KEY. It needs ${DAYTONA_PERMISSIONS.join(", ")}.`);
+    throw error;
+  });
   const sandbox = await daytona.create(
     {
       snapshot: SNAPSHOT,

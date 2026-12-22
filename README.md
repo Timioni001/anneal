@@ -26,7 +26,7 @@ Set these on the Convex deployment, not in a local file, with `npx convex env se
 | Name                      | What it is                                                          |
 | ------------------------- | ------------------------------------------------------------------- |
 | `FIRECRAWL_API_KEY`       | Firecrawl API key                                                   |
-| `DAYTONA_API_KEY`         | Daytona API key, allowed to create snapshots and sandboxes          |
+| `DAYTONA_API_KEY`         | Daytona API key that can write and delete snapshots and sandboxes   |
 | `SENTRY_DSN`              | DSN of the Sentry project that receives findings                    |
 | `SENTRY_AUTH_TOKEN`       | Sentry token with `org:read` and `event:read`                       |
 | `SENTRY_ORG`              | Slug of your Sentry org                                             |
@@ -34,6 +34,8 @@ Set these on the Convex deployment, not in a local file, with `npx convex env se
 | `ASSEMBLYAI_API_KEY`      | AssemblyAI key. Its LLM Gateway writes the patches, needed for Heal |
 
 Optional: `ASSEMBLYAI_MODEL` picks another LLM Gateway model for patches. `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
+
+Then run `npx convex run node/checkKeys:run`. It tries every key for real and says which one has a problem.
 
 The first audit on a new Daytona account builds a browser image. That takes a few minutes and happens once.
 

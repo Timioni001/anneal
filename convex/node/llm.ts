@@ -132,6 +132,10 @@ export class FixConversation {
         throw new AuditError(
           `AssemblyAI's LLM Gateway does not offer the model ${this.model}. Check ASSEMBLYAI_MODEL.`,
         );
+      if (status === 400 && /not have access/.test(text))
+        throw new AuditError(
+          `This AssemblyAI account may not use the model ${this.model}. Upgrade the account, or set ASSEMBLYAI_MODEL to a model it may use.`,
+        );
       if (status !== 429 && status < 500) throw new Error(`AssemblyAI answered ${status}: ${text.slice(0, 500)}`);
       // Limits are counted over the last minute, so waiting helps.
       const wait = status === 429 ? 20_000 : 3000;
