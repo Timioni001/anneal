@@ -1,5 +1,41 @@
 # Architecture
 
+Anneal does two jobs. **Evolve** makes an app faster by breeding versions of its code. The **health check** (Watch and Heal) finds what is broken on a live site. They share the sandboxes, the button presser and the interface.
+
+# Evolve
+
+```
+browser ── startRun ── workflow (one run at a time, the rest wait in line)
+                         ├─ prepare   3 Daytona machines: clone, install, own tests
+                         ├─ measure   the original, twice, on every machine
+                         ├─ 5 generations, all machines at once
+                         │    ├─ breed     pick a parent and a partner        convex/evolution.ts
+                         │    ├─ mutate    change the code                    probe/mutate.ts, convex/node/rewriting.ts
+                         │    ├─ evaluate  build, start, judge, own tests     probe/judge.ts
+                         │    └─ settle    keep, keep for now, drop, destroy  shared/evolve.ts
+                         └─ prove     a new machine: original, winner, winner, original
+```
+
+**The method** is simulated annealing on several islands. Each machine holds one version and tries a change on it. A faster version always stays. A slower one may stay while the run is hot, with a chance that falls with the temperature, because the way to a better version can lead through a worse one. The temperature halves every generation and is zero in the last. Every second generation, and in the last one, a machine that fell behind moves to the best version.
+
+**A version is a patch** against the original commit, images included (`git diff --binary`). Combining two versions is a three-way git merge of their patches. So any version can be rebuilt on any machine, and the winner is something you can apply yourself.
+
+**The changes.** Five are recipes and cost nothing: shrink images to twice their shown size, load images further down later, defer scripts, show text before its font, load the main image first. A rewrite asks Claude for one change, and gives it the measurements, the heaviest files, the source and what was tried before. It is told to be bold while the run is hot and careful when it is cold.
+
+**The judge** first looks at what a version does, then at how fast it is.
+
+- _The same app:_ title, text, links, status codes, browser errors, what each button does, and a picture of the page compared in 12-pixel blocks. The original is looked at twice first, and whatever differs between those looks, such as a clock, is not held against anyone. A version that differs is destroyed, however fast it is. So is one that does not build or fails the app's own tests.
+- _Faster:_ first paint, main content (LCP), time blocked by scripts, and bytes, on an emulated slow phone (4 times slower processor, 1.6 Mbit/s, 150 ms delay) with an empty cache. The median of three loads counts. The four are combined as weighted log ratios (0.2, 0.45, 0.15, 0.2) against the original **on the same machine**, because no two machines are equally fast.
+- _Really faster:_ a gain has to be larger than 1% and larger than the difference between the two looks at the original.
+
+**The proof.** The search picks the best of many noisy results, which flatters the winner. So it is measured again on a machine it has not run on, in the order original, winner, winner, original, with five loads of each page every time. Those are the numbers shown. "Won 95 of 100" compares every load of the winner with every load of the original.
+
+**What it does not do.** It cannot run apps that need secrets or a database. It opens three pages and presses twelve buttons on each, so something it did not look at can still have changed. It evolves loading speed and nothing else.
+
+**Limits.** One run at a time, 3 per browser and 3 an hour in total after a burst of 8. A run may use 120,000 model tokens. Machines are deleted when their part ends, again when the run ends, and by the same cleanup job as below. A run that takes longer than 75 minutes is stopped, so it cannot block the line.
+
+# Health check
+
 ```
 browser ── Convex queries and mutations ── workflow (one per audit)
                                              ├─ mapping    Firecrawl, and your Sentry if linked
@@ -110,7 +146,7 @@ It does not log in, test for injection, or read answers that arrive over a Conve
 | Probe time         | 10 minutes                                       | Fits in one Convex action                       |
 | Heal time          | 20 minutes                                       | Shared by all findings                          |
 | Findings healed    | 5, with 3 attempts each                          | Bounds cost                                     |
-| Model tokens       | 250,000 per audit                                | Bounds cost. Cached input is not counted.       |
+| Model tokens       | 120,000 per audit or run, 300,000 a day in total | Bounds cost. Cached input is not counted.       |
 | Audits per browser | Bursts of 4 Watch or 2 Heal, then 6 or 3 an hour | Stops one visitor using everything              |
 | Audits in total    | Bursts of 20, then 60 an hour                    | Caps spending                                   |
 

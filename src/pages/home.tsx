@@ -1,69 +1,120 @@
 import { useQuery } from "convex/react";
-import { ClipboardCheck, GitPullRequestClosed, Hourglass, MousePointerClick, ShieldCheck } from "lucide-react";
+import { ArrowRight, GitPullRequestClosed, Repeat2, ServerCog, Wallet } from "lucide-react";
 import { Link } from "wouter";
 import { api } from "@convex/_generated/api";
-import { AuditForm } from "@/components/audit-form";
 import { IconTile } from "@/components/category-icon";
+import { EvolveForm } from "@/components/evolve-form";
 import { HeatPanel } from "@/components/heat-panel";
-import { SiteCard } from "@/components/site-card";
-import { Card, SeverityTag } from "@/components/ui";
+import { RunCard } from "@/components/run-card";
+import { Card } from "@/components/ui";
 import { clientId } from "@/lib/client";
-import { OUTCOME_LABEL } from "@/lib/format";
+import { seconds, size } from "@/lib/evolve";
 import { useTitle } from "@/lib/use-title";
 
-const EXAMPLE_BUTTONS = [
-  ["Open menu", "works"],
-  ["Save draft", "held"],
-  ["Upgrade", "dead"],
-  ["Export", "breaks"],
-] as const;
-
-/** What the security check looks for, in the owner's words. */
-const GIVEN_AWAY = [
-  ["Secret keys", "A Stripe, OpenAI or database key inside a file every visitor downloads."],
-  ["Private data", "People's phone numbers, addresses or password hashes in an answer sent before anyone signs in."],
-  ["Open files", "An .env file or git folder that opens in any browser."],
-  ["Open access", "An admin page with no sign-in, or an API any website may read as your visitor."],
-] as const;
-
-const PROMISES = [
+const STEPS = [
   {
-    icon: MousePointerClick,
-    title: "Presses, never saves",
-    text: "Anneal presses buttons only on a site you proved is yours, or on its own copy of your repo. It submits no forms and stops every request that would save or send.",
+    title: "Copies and measures",
+    text: "Three cloud machines each get a copy of your app. A real browser opens it as a slow phone would, presses the buttons and writes down what it saw and how long it took.",
   },
   {
-    icon: Hourglass,
-    title: "One page a second",
-    text: "It opens 40 pages at most and skips whatever your robots.txt rules out.",
+    title: "Changes and tests",
+    text: "Each machine changes the code: smaller images, later scripts, or new code written by Claude. If a word, a link or a button goes wrong, that version is destroyed.",
   },
   {
-    icon: GitPullRequestClosed,
-    title: "Never pushes",
-    text: "Your repo is cloned into a sandbox that is deleted afterwards. You get a patch file, and you decide.",
+    title: "Cools down",
+    text: "At first a slower version may live, because a better one can come from it. The rule gets stricter every generation, and machines combine their best changes.",
+  },
+  {
+    title: "Proves the winner",
+    text: "The winner races the original in turns on a machine neither has run on. You get the times and a patch.",
   },
 ];
 
-function RecentSites() {
-  const sites = useQuery(api.sites.listSites, { clientId: clientId() });
-  if (!sites?.length) return null;
+const LIMITS = [
+  {
+    icon: GitPullRequestClosed,
+    title: "Never touches your repo",
+    text: "It has no way to push. You read the patch and decide.",
+  },
+  {
+    icon: ServerCog,
+    title: "Needs an app that runs alone",
+    text: "It works for apps that build and start without secret settings or a database of their own.",
+  },
+  {
+    icon: Repeat2,
+    title: "Checks what it can see",
+    text: "It compares up to three pages and twelve buttons on each. Read the patch before you ship it.",
+  },
+  {
+    icon: Wallet,
+    title: "Speed only, for now",
+    text: "It evolves an app to load faster. Other goals would need other judges.",
+  },
+];
+
+function Example() {
+  const run = useQuery(api.evolution.exampleRun);
+  if (!run?.proof) return null;
+  const { before, after } = run.proof;
+  const rows = [
+    ["Main content shows", seconds(before.lcp), seconds(after.lcp)],
+    ["First paint", seconds(before.fcp), seconds(after.fcp)],
+    ["Download", size(before.bytes), size(after.bytes)],
+  ];
   return (
-    <section aria-labelledby="recent" className="shell mt-16 animate-rise">
-      <div className="mb-5 flex items-center justify-between gap-4">
-        <h2 id="recent" className="text-title">
-          My sites
+    <section aria-labelledby="example" className="shell mt-20 grid items-center gap-8 sm:mt-28 lg:grid-cols-2">
+      <div>
+        <h2 id="example" className="text-title">
+          What it did to the example shop
         </h2>
+        <p className="mt-4 max-w-prose text-ink-2">
+          The shop was made slow on purpose, the way real ones get slow: photos straight from a camera, scripts that
+          hold up the page and a sort that does too much. These are the averages of the last proved run.
+        </p>
         <Link
-          href="/sites"
-          className="inline-flex min-h-11 items-center text-[0.9375rem] font-medium underline underline-offset-4"
+          href={`/e/${run.shareSlug}`}
+          className="mt-4 inline-flex min-h-11 items-center gap-2 font-medium underline underline-offset-4"
         >
-          See all
+          See its family tree <ArrowRight aria-hidden className="size-4" />
         </Link>
       </div>
+      <Card>
+        <table className="w-full text-left">
+          <thead className="text-sm text-ink-2">
+            <tr>
+              <th className="pb-3 font-medium">On a slow phone</th>
+              <th className="pb-3 text-right font-medium">Before</th>
+              <th className="pb-3 text-right font-medium">After</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map(([label, old, now]) => (
+              <tr key={label}>
+                <th className="py-3 font-medium">{label}</th>
+                <td className="py-3 text-right font-mono text-ink-2 tabular-nums">{old}</td>
+                <td className="py-3 text-right font-mono text-steel tabular-nums">{now}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
+    </section>
+  );
+}
+
+function MyRuns() {
+  const runs = useQuery(api.evolution.listRuns, { clientId: clientId() });
+  if (!runs?.length) return null;
+  return (
+    <section aria-labelledby="mine" className="shell mt-16 animate-rise">
+      <h2 id="mine" className="mb-5 text-title">
+        My runs
+      </h2>
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {sites.slice(0, 3).map((site) => (
-          <li key={site._id}>
-            <SiteCard site={site} />
+        {runs.slice(0, 3).map((run) => (
+          <li key={run._id}>
+            <RunCard run={run} />
           </li>
         ))}
       </ul>
@@ -81,119 +132,40 @@ export default function Home() {
           className="grid items-end gap-10 px-4 pt-14 pb-4 sm:px-10 sm:pt-20 sm:pb-10 lg:min-h-[min(44rem,82svh)] lg:grid-cols-[1.35fr_1fr] lg:px-14 lg:pb-14"
         >
           <div className="max-w-3xl px-2 sm:px-0">
-            <h1 className="text-hero">
-              <span className="block">Your AI says it’s done.</span>{" "}
-              <span className="block">Anneal presses every button to check.</span>
-            </h1>
+            <h1 className="text-hero">Your app rewrites itself until it loads faster.</h1>
             <p className="mt-6 max-w-xl text-lg text-night-muted">
-              Anneal opens your web app in a real browser. It finds the buttons that do nothing and the pages that
-              break, and proves each one with a test you can run.
+              Paste a repo. Anneal breeds new versions of your app, opens each one in a real browser, destroys the ones
+              that break and hands you the fastest one that still does everything the same.
             </p>
           </div>
-          <AuditForm />
+          <EvolveForm />
         </HeatPanel>
       </div>
 
-      <RecentSites />
+      <MyRuns />
+      <Example />
 
       <section aria-labelledby="how" className="shell mt-20 sm:mt-28">
-        <h2 id="how" className="max-w-2xl text-title">
+        <h2 id="how" className="text-title">
           How it works
         </h2>
-        <p className="mt-3 text-ink-2">The cards show an example audit.</p>
-        <ol className="mt-8 grid gap-4 lg:grid-cols-3">
-          <li>
-            <Card className="flex h-full flex-col gap-6">
-              <div>
-                <h3 className="text-heading">It presses every button</h3>
-                <p className="mt-2 text-ink-2">
-                  A real browser opens your pages and presses what a visitor could. A button that does nothing throws no
-                  error, so you would hear about it from a visitor. This finds it first.
-                </p>
-              </div>
-              <ul className="mt-auto divide-y divide-line rounded-md bg-bg px-4 py-1">
-                {EXAMPLE_BUTTONS.map(([label, outcome]) => (
-                  <li key={label} className="flex justify-between gap-4 py-2.5 text-[0.9375rem]">
-                    <span className="font-medium">{label}</span>
-                    <span className={outcome === "works" || outcome === "held" ? "text-steel" : "text-high"}>
-                      {OUTCOME_LABEL[outcome]}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          </li>
-          <li>
-            <Card className="flex h-full flex-col gap-6">
-              <div>
-                <h3 className="text-heading">It proves each problem</h3>
-                <p className="mt-2 text-ink-2">
-                  Every finding has steps, a screenshot and a Playwright test that fails while the bug exists.
-                </p>
-              </div>
-              <div className="mt-auto space-y-3 rounded-md bg-bg p-4">
-                <SeverityTag severity="high" />
-                <p className="font-medium">"Upgrade" does nothing when pressed</p>
-                <p className="font-mono text-[0.8125rem] text-ink-2">
-                  <span className="text-critical">1 failed</span>
-                  <br />
-                  /pricing answers when "Upgrade" is pressed
-                </p>
-              </div>
-            </Card>
-          </li>
-          <li>
-            <Card className="flex h-full flex-col gap-6">
-              <div>
-                <h3 className="text-heading">It tests the fix first</h3>
-                <p className="mt-2 text-ink-2">
-                  With Heal, a patch counts as verified once that test passes and your own tests still do.
-                </p>
-              </div>
-              <div className="mt-auto space-y-3 rounded-md bg-bg p-4">
-                <p className="flex items-center gap-2 text-sm font-medium text-steel">
-                  <ShieldCheck aria-hidden className="size-4" /> Fix verified
-                </p>
-                <p className="font-mono text-[0.8125rem] leading-6">
-                  <span className="block border-l-2 border-high-fill bg-del px-3">
-                    - &lt;Button&gt;Upgrade&lt;/Button&gt;
-                  </span>
-                  <span className="block border-l-2 border-steel-fill bg-add px-3">
-                    + &lt;Button onClick=&#123;upgrade&#125;&gt;Upgrade&lt;/Button&gt;
-                  </span>
-                </p>
-              </div>
-            </Card>
-          </li>
+        <ol className="mt-8 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map(({ title, text }, index) => (
+            <li key={title} className="border-t-2 border-ink pt-4">
+              <span className="font-mono text-sm text-ink-3">{index + 1}</span>
+              <h3 className="mt-1 text-heading">{title}</h3>
+              <p className="mt-2 text-ink-2">{text}</p>
+            </li>
+          ))}
         </ol>
       </section>
 
-      <section aria-labelledby="given-away" className="shell mt-20 grid gap-10 sm:mt-28 lg:grid-cols-[1fr_1.6fr]">
-        <div>
-          <h2 id="given-away" className="text-title">
-            It checks for leaked keys and private data
-          </h2>
-          <p className="mt-4 max-w-prose text-ink-2">
-            Runs once you prove the site is yours. It only reads, it never attacks, and the results stay out of links
-            you share.
-          </p>
-        </div>
-        <dl className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
-          {GIVEN_AWAY.map(([title, text]) => (
-            <div key={title} className="border-t-2 border-ink pt-4">
-              <dt className="text-heading">{title}</dt>
-              <dd className="mt-2 text-ink-2">{text}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <section aria-labelledby="careful" className="shell mt-20 grid gap-10 sm:mt-28 lg:grid-cols-[1fr_1.6fr]">
-        <h2 id="careful" className="text-title">
-          Safe to point at a live site
+      <section aria-labelledby="limits" className="shell mt-20 grid gap-10 sm:mt-28 lg:grid-cols-[1fr_1.6fr]">
+        <h2 id="limits" className="text-title">
+          Where it stops
         </h2>
-        <ul className="grid gap-8 sm:grid-cols-3">
-          {PROMISES.map(({ icon, title, text }) => (
+        <ul className="grid gap-8 sm:grid-cols-2">
+          {LIMITS.map(({ icon, title, text }) => (
             <li key={title}>
               <IconTile icon={icon} />
               <h3 className="mt-4 text-heading">{title}</h3>
@@ -203,9 +175,12 @@ export default function Home() {
         </ul>
       </section>
 
-      <footer className="shell mt-24 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line pt-6 text-sm text-ink-2">
-        <p className="inline-flex items-center gap-2">
-          <ClipboardCheck aria-hidden className="size-4" /> Only audit sites you own or have permission to test.
+      <footer className="shell mt-24 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line pt-6 text-ink-2">
+        <p>
+          Already online?{" "}
+          <Link href="/check" className="font-medium text-ink underline underline-offset-4">
+            Check a live site for broken buttons
+          </Link>
         </p>
       </footer>
     </>

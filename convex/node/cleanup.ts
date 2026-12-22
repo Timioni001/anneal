@@ -27,7 +27,7 @@ export const sweep = internalAction({
 });
 
 export const reportError = internalAction({
-  args: { message: v.string(), auditId: v.id("audits") },
+  args: { message: v.string(), auditId: v.optional(v.id("audits")) },
   returns: v.null(),
   handler: async (_ctx, { message, auditId }) => {
     await captureBackendError(new Error(message), "workflow", auditId);

@@ -2,7 +2,7 @@
 
 - **Project:** Anneal
 - **Event:** Build Break
-- **What it does:** Anneal tests web apps built with AI. It opens the app in a real browser, presses the buttons, and finds the ones that do nothing and the pages that break. Every problem comes with a test you can run. If you add your GitHub repo, Anneal writes a fix and shows it as verified only after that test passes.
+- **What it does:** Anneal makes web apps evolve until they load faster. Give it a public GitHub repo and it breeds versions of the code on three cloud machines, opens each in a real browser, presses the buttons, destroys the ones that changed anything a visitor could notice, and lets the fast ones combine. The winner races the original on a new machine and is handed over as a patch. A second tool, the health check, finds dead buttons and broken pages on a live site.
 - **Live app:** https://rapid-firefly-283.convex.site
 - **Repo:** https://github.com/Timioni001/anneal
 - **Frontend:** Convex static hosting
@@ -11,12 +11,13 @@
 - **Partner stack:** convex, firecrawl, daytona, sentry
 - **Convex features:** queries with live updates, mutations, Node actions, durable workflows, scheduled functions, cron jobs, file storage, pagination, indexes
 - **Auth:** none. Each browser holds a random id that controls the sites it added.
-- **AI models:** Claude Opus 5.6 writes the patches in Heal, unless `ANTHROPIC_MODEL` names another Claude model. Finding problems uses fixed rules and no model.
+- **AI models:** Claude Opus 5.6 writes code changes in Evolve and patches in Heal, unless `ANTHROPIC_MODEL` names another Claude model. Finding problems uses fixed rules and no model.
 - **Started:** 2026-12-22
 - **Last updated:** 2026-12-22
 
 ## Partner evidence
 
+- **Convex and Daytona in Evolve:** `convex/evolution.ts` is one durable workflow that breeds, judges and cools down across three Daytona machines at once, and streams the family tree to the page. `convex/node/evolving.ts` runs each machine: build, browser, tests, patch.
 - **Convex:** `convex/pipeline.ts` runs each audit as a durable workflow and compares it with every earlier one. `convex/audits.ts` streams pages, buttons and findings to the interface while the audit runs. `convex/convex.config.ts` registers the components.
 - **Firecrawl:** `convex/node/mapping.ts` maps the site and reads each page's title, links and forms, which decides what gets opened first.
 - **Daytona:** `convex/node/sandbox.ts` starts a new sandbox for each phase. The browser runs there (`probe/`), and so does the copy of the repo that Heal patches and tests (`convex/node/healing.ts`).

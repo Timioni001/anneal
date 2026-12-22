@@ -139,3 +139,25 @@ export function checkRepoUrl(input: string): RepoCheck {
   if (!/^[\w.-]{1,100}$/.test(repo) || /^\.+$/.test(repo)) return { ok: false, reason };
   return { ok: true, owner, repo, url: `https://github.com/${owner}/${repo}` };
 }
+
+export type RepoPlace =
+  { ok: true; url: string; name: string; branch?: string; folder?: string } | { ok: false; reason: string };
+
+/** The same rule, and also an address like github.com/owner/repo/tree/main/apps/web for one folder of a repo. */
+export function checkRepoPlace(input: string): RepoPlace {
+  const match = /^(.*?github\.com\/[^/?#]+\/[^/?#]+)(?:\/tree\/([^/?#]+)((?:\/[^/?#]+)*))?\/?$/i.exec(input.trim());
+  const base = checkRepoUrl(match?.[1] ?? input);
+  if (!base.ok) return base;
+  const branch = match?.[2];
+  const folder = match?.[3]?.slice(1);
+  const safe = (part: string) => /^[\w@.()[\]-]+$/.test(part) && !/^\.+$/.test(part) && !part.startsWith("-");
+  if ((branch && !safe(branch)) || (folder && !folder.split("/").every(safe)))
+    return { ok: false, reason: "That branch or folder name cannot be used. Try the address of the repo itself." };
+  return {
+    ok: true,
+    url: base.url,
+    name: `${base.owner}/${base.repo}${folder ? `/${folder}` : ""}`,
+    ...(branch ? { branch } : {}),
+    ...(folder ? { folder } : {}),
+  };
+}

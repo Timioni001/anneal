@@ -5,13 +5,14 @@
  *
  * "Sandbox" commands run on this machine, so use this only in a container.
  */
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import { dirname, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { nextFix } from "./fixes";
+import { nextFix, nextRewrite } from "./fixes";
 import { makeRepo } from "./repo";
 
 export interface HarnessLog {
@@ -24,6 +25,43 @@ export interface HarnessLog {
 
 type Json = Record<string, unknown>;
 const HOME = "/opt/anneal";
+
+/**
+ * Evolution runs several machines at once. Each gets its own view of /opt/anneal and its own localhost,
+ * as separate machines would. Audits keep using the real ones, because they open pages on the internet.
+ */
+class Machine {
+  readonly root = mkdtempSync(join(tmpdir(), "anneal-machine-"));
+  private readonly keeper: ChildProcess;
+  constructor() {
+    symlinkSync(resolve("node_modules"), `${this.root}/node_modules`);
+    mkdirSync(HOME, { recursive: true });
+    const up = `import fcntl,socket,struct;s=socket.socket();fcntl.ioctl(s,0x8914,struct.pack("16sH22x",b"lo",0x41))`;
+    this.keeper = spawn(
+      "unshare",
+      [
+        "-mn",
+        "bash",
+        "-c",
+        `mount --bind ${this.root} ${HOME} && python3 -c '${up}' && touch ${HOME}/ready && exec sleep 7200`,
+      ],
+      { stdio: "ignore" },
+    );
+  }
+  /** Turns a command into one that runs inside. */
+  async wrap(command: string): Promise<[string, string[]]> {
+    for (let i = 0; i < 100 && !existsSync(`${this.root}/ready`); i++)
+      await new Promise((done) => setTimeout(done, 50));
+    return ["nsenter", ["-t", String(this.keeper.pid), "-m", "-n", "sh", "-c", `cd ${HOME} && ${command}`]];
+  }
+  path(inside: string): string {
+    return inside.startsWith(`${HOME}/`) ? this.root + inside.slice(HOME.length) : inside;
+  }
+  destroy(): void {
+    this.keeper.kill("SIGKILL");
+    rmSync(this.root, { recursive: true, force: true });
+  }
+}
 
 interface Handler {
   method: string;
@@ -152,7 +190,11 @@ export async function startServices(
   const snapshots = new Map<string, Json>();
   const sandboxes = new Map<string, Json>();
   const env = { ...process.env, PLAYWRIGHT_TRACE: "off" };
-  const toolbox = (path: string) => new RegExp(`^/daytona/toolbox/[\\w-]+${path}$`);
+  const toolbox = (path: string) => new RegExp(`^/daytona/toolbox/([\\w-]+)${path}$`);
+  const machines = new Map<string, Machine>();
+  const shell = async (id: string, command: string): Promise<[string, string[]]> =>
+    (await machines.get(id)?.wrap(command)) ?? ["sh", ["-c", command]];
+  const real = (id: string, path: string) => machines.get(id)?.path(path) ?? path;
   const daytona: Handler[] = [
     { method: "GET", path: /^\/daytona\/api\/snapshots\/([\w.-]+)$/, run: ([, name]) => snapshots.get(name!) ?? null },
     {
@@ -175,9 +217,12 @@ export async function startServices(
         const { snapshot, labels } = json(body);
         if (!snapshots.has(snapshot as string)) return null;
         const id = randomUUID();
-        rmSync(HOME, { recursive: true, force: true });
-        mkdirSync(HOME, { recursive: true });
-        symlinkSync(resolve("node_modules"), `${HOME}/node_modules`);
+        if ("run" in (labels as Json)) machines.set(id, new Machine());
+        else {
+          rmSync(HOME, { recursive: true, force: true });
+          mkdirSync(HOME, { recursive: true });
+          symlinkSync(resolve("node_modules"), `${HOME}/node_modules`);
+        }
         const sandbox = {
           id,
           state: "started",
@@ -201,25 +246,29 @@ export async function startServices(
         if (!sandbox) return null;
         sandboxes.delete(id!);
         log.sandboxesDeleted.push(id!);
-        if (existsSync(`${HOME}/run/app.pid`)) {
+        const pid = real(id!, `${HOME}/run/app.pid`);
+        if (existsSync(pid)) {
           try {
-            process.kill(-Number(readFileSync(`${HOME}/run/app.pid`, "utf8")), "SIGKILL");
+            process.kill(-Number(readFileSync(pid, "utf8")), "SIGKILL");
           } catch {
             // It had already stopped.
           }
         }
+        machines.get(id!)?.destroy();
+        machines.delete(id!);
         return { ...sandbox, state: "destroyed" };
       },
     },
     {
       method: "POST",
       path: toolbox("/process/execute"),
-      run: (_m, body) =>
-        new Promise((done) => {
-          const { command, timeout } = json(body) as { command: string; timeout?: number };
+      run: async ([, id], body) => {
+        const { command, timeout } = json(body) as { command: string; timeout?: number };
+        const [program, args] = await shell(id!, command);
+        return await new Promise((done) => {
           execFile(
-            "sh",
-            ["-c", command],
+            program,
+            args,
             { cwd: HOME, env, timeout: (timeout ?? 60) * 1000, maxBuffer: 1e8 },
             (error, stdout, stderr) => {
               done({
@@ -228,31 +277,35 @@ export async function startServices(
               });
             },
           );
-        }),
+        });
+      },
     },
     { method: "POST", path: toolbox("/process/session"), run: () => ({}) },
     { method: "DELETE", path: toolbox("/process/session/[\\w-]+"), run: () => ({}) },
     {
       method: "POST",
       path: toolbox("/process/session/[\\w-]+/exec"),
-      run: (_m, body) => {
-        spawn("sh", ["-c", json(body).command as string], { cwd: HOME, env, stdio: "ignore", detached: true }).unref();
+      run: async ([, id], body) => {
+        const [program, args] = await shell(id!, json(body).command as string);
+        spawn(program, args, { cwd: HOME, env, stdio: "ignore", detached: true }).unref();
         return { cmdId: randomUUID() };
       },
     },
     {
       method: "POST",
       path: toolbox("/files/(?:bulk-upload|upload-v2|upload)"),
-      run: async (_m, body, request) => {
+      run: async ([, id], body, request) => {
         const form = await new Response(new Uint8Array(body), {
           headers: { "content-type": request.headers["content-type"]! },
         }).formData();
         for (const [name, value] of form) {
           if (typeof value === "string") continue;
-          const path =
+          const path = real(
+            id!,
             (form.get(name.replace(/file$/, "path")) as string | null) ??
-            new URL(request.url!, base).searchParams.get("path") ??
-            value.name;
+              new URL(request.url!, base).searchParams.get("path") ??
+              value.name,
+          );
           mkdirSync(dirname(path), { recursive: true });
           writeFileSync(path, Buffer.from(await value.arrayBuffer()));
         }
@@ -262,12 +315,12 @@ export async function startServices(
     {
       method: "POST",
       path: toolbox("/files/bulk-download"),
-      run: (_m, body, _request, response) => {
+      run: ([, id], body, _request, response) => {
         const boundary = `b${randomUUID()}`;
         const parts: Buffer[] = [];
         for (const path of json(body).paths as string[]) {
-          const exists = existsSync(path);
-          const content = exists ? readFileSync(path) : Buffer.from("no such file");
+          const exists = existsSync(real(id!, path));
+          const content = exists ? readFileSync(real(id!, path)) : Buffer.from("no such file");
           parts.push(
             Buffer.from(
               `--${boundary}\r\nContent-Disposition: form-data; name="${exists ? "file" : "error"}"; filename="${path}"\r\nContent-Type: application/octet-stream\r\nContent-Length: ${content.length}\r\n\r\n`,
@@ -284,11 +337,11 @@ export async function startServices(
     {
       method: "POST",
       path: toolbox("/git/clone"),
-      run: (_m, body) => {
+      run: ([, id], body) => {
         const { url, path } = json(body) as { url: string; path: string };
         if (!url.startsWith("https://github.com/anneal-fixture/")) return null;
         const source = makeRepo();
-        cpSync(source, path, { recursive: true });
+        cpSync(source, real(id!, path), { recursive: true });
         rmSync(source, { recursive: true });
         return {};
       },
@@ -304,13 +357,14 @@ export async function startServices(
         log.llmCalls++;
         const { messages, output_config, stream, fallbacks } = json(body) as {
           messages: { role: string; content: unknown }[];
-          output_config?: { format?: { type: string } };
+          output_config?: { format?: { type: string; schema?: { properties?: Json } } };
           stream?: boolean;
           fallbacks?: string;
         };
         if (!stream || fallbacks !== "default" || output_config?.format?.type !== "json_schema")
           throw new Error("unexpected request shape");
-        const fix = nextFix(
+        const rewriting = "title" in (output_config.format.schema?.properties ?? {});
+        const fix = (rewriting ? nextRewrite : nextFix)(
           JSON.stringify(messages[0]!.content),
           messages.filter((m) => m.role === "assistant").length,
         );
@@ -371,5 +425,11 @@ export async function startServices(
     });
   });
   await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
-  return { log, close: () => server.close() };
+  return {
+    log,
+    close: () => {
+      for (const machine of machines.values()) machine.destroy();
+      server.close();
+    },
+  };
 }

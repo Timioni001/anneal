@@ -11,11 +11,24 @@ const limiter = new RateLimiter(components.rateLimiter, {
   auditsGlobal: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
   // Few at once, so the check against the daily total cannot be outrun.
   healGlobal: { kind: "token bucket", rate: 1, period: HOUR, capacity: 6 },
+  runPerClient: { kind: "token bucket", rate: 3, period: HOUR, capacity: 3 },
+  runsGlobal: { kind: "token bucket", rate: 3, period: HOUR, capacity: 8 },
   patchTokens: { kind: "token bucket", rate: LIMITS.llmTokensPerDay, period: 24 * HOUR },
   verify: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
 });
 
-type LimitName = "createSite" | "watchPerClient" | "healPerClient" | "auditsGlobal" | "healGlobal" | "verify";
+type LimitName =
+  | "createSite"
+  | "watchPerClient"
+  | "healPerClient"
+  | "auditsGlobal"
+  | "healGlobal"
+  | "verify"
+  | "runPerClient"
+  | "runsGlobal";
+
+/** Limits that everybody shares. */
+const BUSY = { auditsGlobal: "audits", healGlobal: "Heal audits", runsGlobal: "evolutions" };
 
 export async function enforceLimit(ctx: MutationCtx, name: LimitName, key?: string): Promise<void> {
   const { ok, retryAfter } = await limiter.limit(ctx, name, key === undefined ? {} : { key });
@@ -24,8 +37,8 @@ export async function enforceLimit(ctx: MutationCtx, name: LimitName, key?: stri
   const wait = `${minutes} minute${minutes === 1 ? "" : "s"}`;
   throw userError(
     "rate_limited",
-    name === "auditsGlobal" || name === "healGlobal"
-      ? `Anneal is running as many ${name === "healGlobal" ? "Heal audits" : "audits"} as it can. Try again in ${wait}.`
+    name in BUSY
+      ? `Anneal is running as many ${BUSY[name as keyof typeof BUSY]} as it can. Try again in ${wait}.`
       : `You have reached the limit for now. Try again in ${wait}.`,
   );
 }

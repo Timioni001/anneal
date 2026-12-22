@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { Command } from "cmdk";
-import { Globe, House, LayoutGrid, Link2, Play, SunMoon } from "lucide-react";
+import { Globe, HeartPulse, House, LayoutGrid, Link2, Play, SunMoon } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
@@ -56,8 +56,11 @@ export default function Palette({ onClose }: { onClose: () => void }) {
           Nothing matches. Try the name of a site.
         </Command.Empty>
         <Command.Group heading="Go to" className={group}>
-          <Item value="new audit home" onSelect={go("/")}>
-            <House aria-hidden /> New audit
+          <Item value="evolve home" onSelect={go("/")}>
+            <House aria-hidden /> Evolve an app
+          </Item>
+          <Item value="health check new audit" onSelect={go("/check")}>
+            <HeartPulse aria-hidden /> Health check
           </Item>
           <Item value="my sites" onSelect={go("/sites")}>
             <LayoutGrid aria-hidden /> My sites

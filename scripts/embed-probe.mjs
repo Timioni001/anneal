@@ -11,7 +11,7 @@ export async function render() {
       platform: "node",
       format: "esm",
       target: "node20",
-      external: ["playwright"],
+      external: ["playwright", "sharp"],
       // ipaddr.js is CommonJS and esbuild's ESM output needs a require for it.
       banner: {
         js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
@@ -21,6 +21,9 @@ export async function render() {
   };
   const files = {
     "probe.mjs": await bundle("probe"),
+    "judge.mjs": await bundle("judge"),
+    "mutate.mjs": await bundle("mutate"),
+    "example.mjs": await bundle("example"),
     "waitForApp.mjs": await bundle("waitForApp"),
     "staticServer.mjs": await bundle("staticServer"),
     "playwright.config.mjs": readFileSync("probe/playwright.config.mjs", "utf8"),

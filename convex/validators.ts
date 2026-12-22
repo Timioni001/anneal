@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { OPERATORS, RUN_STATUSES, VERSION_STATUSES } from "../shared/evolve";
 import { CONTROL_OUTCOMES } from "../shared/press";
 import {
   AUDIT_MODES,
@@ -55,6 +56,84 @@ export const vComparison = v.object({
   persisting: v.number(),
   unchecked: v.number(),
 });
+
+export const vRunStatus = oneOf(RUN_STATUSES);
+export const vVersionStatus = oneOf(VERSION_STATUSES);
+export const vOperator = oneOf(OPERATORS);
+export const vTests = v.union(v.literal("pass"), v.literal("fail"), v.literal("none"));
+export const vRepo = v.object({ url: v.string(), branch: v.optional(v.string()), folder: v.optional(v.string()) });
+export const vSpeed = v.object({ fcp: v.number(), lcp: v.number(), blocked: v.number(), bytes: v.number() });
+/** How the app is built and served on a machine. */
+export const vPlace = v.object({
+  folder: v.string(),
+  install: v.union(v.string(), v.null()),
+  build: v.union(v.string(), v.null()),
+  serve: v.string(),
+  test: v.union(v.string(), v.null()),
+});
+/** How much of the original a new version is held against. */
+export const vGuards = v.object({ pages: v.number(), texts: v.number(), links: v.number(), buttons: v.number() });
+export const vProof = v.object({
+  before: vSpeed,
+  after: vSpeed,
+  pages: v.array(v.object({ path: v.string(), before: vSpeed, after: vSpeed })),
+  energy: v.number(),
+  won: v.number(),
+  of: v.number(),
+  loads: v.number(),
+  /** Why the winner failed the last check, or null. */
+  problem: v.union(v.string(), v.null()),
+  tests: vTests,
+  patchSha256: v.string(),
+  patchBytes: v.number(),
+});
+
+const orNull = <const T extends Parameters<typeof v.union>[0]>(value: T) => v.union(value, v.null());
+
+export const vPublicRun = v.object({
+  _id: v.id("runs"),
+  name: v.string(),
+  repoUrl: orNull(v.string()),
+  status: vRunStatus,
+  shareSlug: v.string(),
+  error: orNull(v.string()),
+  startedAt: v.number(),
+  finishedAt: orNull(v.number()),
+  commit: orNull(v.string()),
+  generation: v.number(),
+  generations: v.number(),
+  temperature: v.number(),
+  rewrites: v.boolean(),
+  base: orNull(vSpeed),
+  guards: orNull(vGuards),
+  tests: orNull(vTests),
+  bestId: orNull(v.id("versions")),
+  bestEnergy: v.number(),
+  bestSpeed: orNull(vSpeed),
+  proof: orNull(vProof),
+  patchUrl: orNull(v.string()),
+  filmBeforeUrl: orNull(v.string()),
+  filmAfterUrl: orNull(v.string()),
+});
+export const vPublicVersion = v.object({
+  _id: v.id("versions"),
+  machine: v.number(),
+  generation: v.number(),
+  temperature: v.number(),
+  parentId: orNull(v.id("versions")),
+  partnerId: orNull(v.id("versions")),
+  operator: orNull(vOperator),
+  title: v.string(),
+  explanation: orNull(v.string()),
+  status: vVersionStatus,
+  speed: orNull(vSpeed),
+  energy: orNull(v.number()),
+  reason: orNull(v.string()),
+  diffUrl: orNull(v.string()),
+  startedAt: v.number(),
+  finishedAt: orNull(v.number()),
+});
+export const vPublicRunStep = v.object({ _id: v.id("runSteps"), message: v.string(), level: vLevel, at: v.number() });
 
 /** What a visitor may see of a site. Tokens and the owner's client id never appear here. */
 export const vPublicSite = v.object({

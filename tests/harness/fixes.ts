@@ -60,3 +60,28 @@ test("Get started welcomes the visitor", async ({ page }) => {
     regression_test: errorTest,
   };
 }
+
+/** Makes the example shop's sort fast. Once that is in, there is nothing more to offer. */
+export function nextRewrite(prompt: string, attempts: number): Record<string, string> | null {
+  if (attempts > 0 || !prompt.includes("one swap at a time")) return null;
+  return {
+    title: "Replaced the slow catalogue sort",
+    explanation:
+      "The catalogue was sorted by comparing everything with everything. The built-in sort gives the same order.",
+    diff: `--- a/public/js/catalogue.js
++++ b/public/js/catalogue.js
+@@ -1,10 +1,6 @@
+-// Sorts the catalogue by comparing everything with everything, one swap at a time.
++// Sorts the catalogue. The built-in sort keeps equal items in order.
+ window.sortBy = function (items, key) {
+-  const list = items.slice();
+-  for (let i = 0; i < list.length; i++)
+-    for (let j = 0; j < list.length - 1; j++)
+-      if (key(list[j]) > key(list[j + 1])) [list[j], list[j + 1]] = [list[j + 1], list[j]];
+-  return list;
++  return items.slice().sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0));
+ };
+ window.stock = window.sortBy(Array.from({ length: 2200 }, (_, i) => (i * 7919) % 2203), (n) => n);
+`,
+  };
+}

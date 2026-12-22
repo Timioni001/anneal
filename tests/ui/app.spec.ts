@@ -30,6 +30,7 @@ interface Paths {
   site: string;
   audit: string;
   finding: string;
+  run: string;
 }
 /** Follows the interface the way a person would, so the ids never need to be known. */
 async function findPaths(page: Page): Promise<Paths> {
@@ -40,12 +41,16 @@ async function findPaths(page: Page): Promise<Paths> {
     .click();
   await expect(page.getByRole("heading", { name: "Audits" })).toBeVisible();
   const site = new URL(page.url()).pathname;
-  await page.getByRole("link", { name: /Heal/ }).first().click();
+  await page.getByRole("main").getByRole("link", { name: /Heal/ }).first().click();
   await expect(page.getByRole("tab", { name: /Findings/ })).toBeVisible();
   const audit = new URL(page.url()).pathname;
   await page.getByRole("link", { name: /TypeError/ }).click();
   await expect(page.getByRole("heading", { name: "Repro test" })).toBeVisible();
-  return { site, audit, finding: new URL(page.url()).pathname };
+  const finding = new URL(page.url()).pathname;
+  await page.goto("/");
+  await page.getByRole("link", { name: "See its family tree" }).click();
+  await expect(page.getByRole("heading", { name: "Family tree" })).toBeVisible();
+  return { site, audit, finding, run: new URL(page.url()).pathname };
 }
 
 const ready = async (page: Page) => {
@@ -56,9 +61,11 @@ const ready = async (page: Page) => {
 for (const size of SIZES) {
   test(`every page fits a ${size.name}`, async ({ page }) => {
     await page.setViewportSize(size);
-    const { site, audit, finding } = await findPaths(page);
+    const { site, audit, finding, run } = await findPaths(page);
     for (const path of [
       "/",
+      "/check",
+      run,
       "/sites",
       site,
       `${site}?tab=bugs`,
@@ -105,9 +112,11 @@ for (const theme of ["light", "dark"]) {
     test.setTimeout(60_000);
     await page.addInitScript((value) => localStorage.setItem("anneal-theme", value), theme);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    const { site, audit, finding } = await findPaths(page);
+    const { site, audit, finding, run } = await findPaths(page);
     for (const path of [
       "/",
+      "/check",
+      run,
       "/sites",
       site,
       `${site}?tab=bugs`,
@@ -131,7 +140,7 @@ for (const theme of ["light", "dark"]) {
 }
 
 test("explains a bad address and a private one before sending anything", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/check");
   const url = page.getByLabel("Your site", { exact: true });
   await page.getByRole("button", { name: "Start Watch audit" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
@@ -148,8 +157,40 @@ test("explains a bad address and a private one before sending anything", async (
   await expect(url).toHaveValue("example.com");
 });
 
+test("explains a bad repo before sending anything", async ({ page }) => {
+  await page.goto("/");
+  const repo = page.getByLabel("Your public GitHub repo");
+  for (const bad of ["", "https://gitlab.com/a/b"]) {
+    await repo.fill(bad);
+    await page.getByRole("button", { name: "Make it faster" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(repo).toBeFocused();
+  }
+});
+
+test("shows how the winner came about, races it and hands over its patch", async ({ page }) => {
+  const { run } = await findPaths(page);
+  await page.goto(run);
+  await expect(page.locator("h1")).toHaveText(/^[\d.]+ s is now [\d.]+ s$/);
+  const versions = page.getByRole("list", { name: /Every version/ }).getByRole("button");
+  await expect(versions).toHaveCount(16);
+  await page.getByRole("button", { name: /The winner/ }).click();
+  await expect(page.getByRole("button", { name: /The winner/ })).toHaveAttribute("aria-pressed", "true");
+  await versions.first().click();
+  await expect(page.getByText("Where it started")).toBeVisible();
+  await page.getByRole("button", { name: "Play the race" }).click();
+  await expect(page.getByRole("button", { name: "Start over" })).toBeVisible();
+  await expect(page.getByText("Loading", { exact: true })).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText("Main content is there")).toHaveCount(2);
+  const patch = await page.request.get(
+    (await page.getByRole("link", { name: "Open the patch" }).getAttribute("href"))!,
+  );
+  expect(await patch.text()).toContain("diff --git");
+});
+
 test("shows a verified fix with its patch, and moves between findings", async ({ page }) => {
-  await findPaths(page);
+  const { finding } = await findPaths(page);
+  await page.goto(finding);
   await expect(page.getByText("Fix verified")).toBeVisible();
   await expect(page.getByRole("region", { name: "Patch" })).toContainText("propertyThatDoesNotExist?.xyz");
   const downloading = page.waitForEvent("download");
@@ -253,12 +294,12 @@ test("remembers the theme", async ({ page }) => {
 });
 
 test("keeps shared pages out of search engines, and only those", async ({ page }) => {
-  const { audit, site, finding } = await findPaths(page);
+  const { audit, site, finding, run } = await findPaths(page);
   const tag = page.locator('meta[name="robots"][content="noindex"]');
-  for (const path of [audit, site, finding]) {
+  for (const path of [audit, site, finding, run]) {
     await page.goto(path);
     await expect(tag).toHaveCount(1);
   }
-  await page.getByRole("link", { name: "New audit" }).first().click();
+  await page.getByRole("link", { name: "Evolve", exact: true }).first().click();
   await expect(tag).toHaveCount(0);
 });

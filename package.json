@@ -2,7 +2,7 @@
   "name": "anneal",
   "private": true,
   "version": "0.1.0",
-  "description": "Presses every button of a web app, proves what breaks, and hands over a tested fix.",
+  "description": "Breeds faster versions of a web app, tests each one in a real browser and hands over the winner as a patch.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,7 +19,8 @@
     "test:probe": "vitest run --project probe",
     "test:ui": "playwright test --trace off",
     "test:pipeline": "tsx tests/harness/run.ts",
-    "check:audit": "tsx scripts/audit-check.ts"
+    "check:audit": "tsx scripts/audit-check.ts",
+    "check:evolve": "tsx scripts/evolve-check.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.24.0",
@@ -60,6 +61,7 @@
     "playwright": "1.63.0",
     "prettier": "^3.10.3",
     "rollup-plugin-visualizer": "^7.3.0",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",

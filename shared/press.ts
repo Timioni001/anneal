@@ -108,12 +108,14 @@ export const WATCHER = `(() => {
   }
 
   const see = (records) => {
-    for (const { target } of records) {
+    for (const { target, type, attributeName, oldValue } of records) {
+      // Setting an attribute to the value it already has changes nothing.
+      if (type === "attributes" && target.getAttribute(attributeName) === oldValue) continue;
       if (phase === "settle") changedAt.set(target, performance.now());
       else if (!noisy(target)) effects.add("changed the page");
     }
   };
-  const options = { subtree: true, childList: true, attributes: true, characterData: true };
+  const options = { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true };
   const observer = new MutationObserver(see);
   observer.observe(document, options);
   const attach = Element.prototype.attachShadow;

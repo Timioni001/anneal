@@ -1,13 +1,11 @@
 # Anneal
 
-Your AI says it's done. Anneal presses every button to check.
+Your app rewrites itself until it loads faster.
 
-Anneal tests web apps built with AI. It opens your app in a real browser, presses the buttons, and finds the ones that do nothing and the pages that break. Every problem comes with a test you can run.
+Give Anneal a public GitHub repo. It breeds new versions of the app on cloud machines, opens each one in a real browser on a slow phone, presses the buttons, and destroys every version that changed anything a visitor could notice. The fast ones combine and go on. At the end the winner races the original on a new machine, and you get the times and a patch.
 
-A button that does nothing throws no error, so error tracking has nothing to report and you hear about it from a visitor. Anneal finds it first. Fixed rules decide what is broken. An AI model only writes the fixes.
-
-- **Watch** needs only a URL. It maps the site, opens up to 40 pages in a real browser and reports what breaks. Once you verify that the site is yours, it also presses every button, and stops anything a button tries to save or send, and checks for leaked secret keys, open files, private data and admin pages with no sign-in. Only you can see those results. Every finding has steps, a screenshot and a Playwright test that fails while the bug exists.
-- **Heal** also needs a public GitHub repo. It runs the repo in a sandbox, presses the buttons there if the live site is not verified, reproduces each bug, writes a patch and marks it verified only when the bug's test passes and the repo's own tests still do.
+- **Evolve** needs only a repo that builds and starts without secret settings. Some changes are fixed recipes, such as shrinking images to the size they are shown at. Others are code written by Claude from what the browser measured. No repo at hand? There is an example shop to try.
+- **Health check** needs only a URL. It opens a live site, finds buttons that do nothing and pages that break, and gives each problem a test. With a repo it also writes fixes and runs them against that test.
 
 [API.md](API.md) lists the functions a client can call. [ARCHITECTURE.md](ARCHITECTURE.md) explains the pipeline and what each service is for.
 
@@ -23,40 +21,43 @@ npm run dev           # in a second terminal: the interface on http://localhost:
 
 Set these on the Convex deployment, not in a local file, with `npx convex env set NAME`:
 
-| Name                      | What it is                                                        |
-| ------------------------- | ----------------------------------------------------------------- |
-| `FIRECRAWL_API_KEY`       | Firecrawl API key                                                 |
-| `DAYTONA_API_KEY`         | Daytona API key that can write and delete snapshots and sandboxes |
-| `SENTRY_DSN`              | DSN of the Sentry project that receives findings                  |
-| `SENTRY_AUTH_TOKEN`       | Sentry token with `org:read` and `event:read`                     |
-| `SENTRY_ORG`              | Slug of your Sentry org                                           |
-| `SENTRY_FINDINGS_PROJECT` | Slug of the project behind the DSN                                |
-| `ANTHROPIC_API_KEY`       | Anthropic API key. Claude writes the patches, needed for Heal     |
+| Name                      | What it is                                                                    |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| `FIRECRAWL_API_KEY`       | Firecrawl API key                                                             |
+| `DAYTONA_API_KEY`         | Daytona API key that can write and delete snapshots and sandboxes             |
+| `SENTRY_DSN`              | DSN of the Sentry project that receives findings                              |
+| `SENTRY_AUTH_TOKEN`       | Sentry token with `org:read` and `event:read`                                 |
+| `SENTRY_ORG`              | Slug of your Sentry org                                                       |
+| `SENTRY_FINDINGS_PROJECT` | Slug of the project behind the DSN                                            |
+| `ANTHROPIC_API_KEY`       | Anthropic API key. Claude writes code. Evolve works without it, Heal does not |
 
 Optional: `ANTHROPIC_MODEL` picks another Claude model for patches. `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
 
 Then run `npx convex run node/checkKeys:run`. It tries every key for real and says which one has a problem.
 
-The first audit on a new Daytona account builds a browser image. That takes a few minutes and happens once.
+The first run on a new Daytona account builds a browser image. That takes a few minutes and happens once.
 
 ## Check that it works
 
 ```sh
+npm run check:evolve                                    # the example shop
+npm run check:evolve -- https://github.com/owner/repo
 npm run check:audit -- https://example.com
 npm run check:audit -- https://example.com https://github.com/owner/repo
 ```
 
-This runs a real audit on your deployment and prints each step and finding. With a repo it runs Heal. It exits with 1 if the audit fails.
+`check:evolve` runs a whole evolution on your deployment and exits with 1 if the winner is not proved. `check:audit` runs a health check, or Heal when you add a repo, and exits with 1 if it fails.
 
 ## Tests
 
-| Command                                             | What it covers                                                                                    |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `npm test`                                          | URL safety, robots.txt, what may be pressed, grouping, scoring, diffs, and the Convex functions   |
-| `npm run test:probe`                                | The browser probe, button presses and repro tests, against a small broken site and a React app    |
-| `npm run test:pipeline`                             | A whole Heal audit on a local Convex, with stand-ins for Firecrawl, Daytona, Sentry and Anthropic |
-| `npm run test:ui`                                   | The interface at six screen sizes, plus accessibility checks                                      |
-| `npm run lint`, `npm run typecheck`, `npm run knip` | Static checks                                                                                     |
+| Command                                             | What it covers                                                                                                                   |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                                          | URL safety, robots.txt, what may be pressed, grouping, scoring, diffs, and the Convex functions                                  |
+| `npm run test:probe`                                | The browser probe, the judge that compares versions, button presses and repro tests, against a small broken site and a React app |
+| `npm run test:pipeline -- evolve`                   | A whole evolution of the example shop on three local machines, with a stand-in for the model                                     |
+| `npm run test:pipeline`                             | A whole Heal audit on a local Convex, with stand-ins for Firecrawl, Daytona, Sentry and Anthropic                                |
+| `npm run test:ui`                                   | The interface at six screen sizes, plus accessibility checks                                                                     |
+| `npm run lint`, `npm run typecheck`, `npm run knip` | Static checks                                                                                                                    |
 
 `test:pipeline` checks Anneal's code. It does not check the four services. It runs repo commands on your machine and writes to `/opt/anneal`, so use a container.
 

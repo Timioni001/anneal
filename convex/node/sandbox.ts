@@ -8,7 +8,8 @@ import { AuditError, requireEnv } from "./errors";
 
 /** Keep in step with the exact version in package.json, so the browser and the client match. */
 const PLAYWRIGHT = "1.63.0";
-const SNAPSHOT = `anneal-playwright-${PLAYWRIGHT.replaceAll(".", "-")}-v1`;
+const SHARP = "0.35.6";
+const SNAPSHOT = `anneal-playwright-${PLAYWRIGHT.replaceAll(".", "-")}-v2`;
 /** What DAYTONA_API_KEY must be allowed to do. */
 export const DAYTONA_PERMISSIONS = ["write:snapshots", "delete:snapshots", "write:sandboxes", "delete:sandboxes"];
 export const HOME = "/opt/anneal";
@@ -50,32 +51,39 @@ async function ensureSnapshot(daytona: Daytona, onBuild: () => Promise<unknown>)
   const image = Image.base(`mcr.microsoft.com/playwright:v${PLAYWRIGHT}-noble`)
     .runCommands(
       "apt-get update && apt-get install -y --no-install-recommends git ripgrep && rm -rf /var/lib/apt/lists/*",
-      `mkdir -p ${HOME} && cd ${HOME} && npm init -y && npm install --no-audit --no-fund playwright@${PLAYWRIGHT} @playwright/test@${PLAYWRIGHT}`,
+      `mkdir -p ${HOME} && cd ${HOME} && npm init -y && npm install --no-audit --no-fund playwright@${PLAYWRIGHT} @playwright/test@${PLAYWRIGHT} sharp@${SHARP}`,
     )
     .workdir(HOME);
   await daytona.snapshot.create(
-    { name: SNAPSHOT, image, resources: { cpu: 2, memory: 4, disk: 8 } },
+    { name: SNAPSHOT, image, resources: { cpu: 2, memory: 3, disk: 8 } },
     { timeout: 12 * 60 },
   );
 }
 
-/** Starts a sandbox, records it for cleanup, and uploads the probe files. */
-export async function openSandbox(ctx: ActionCtx, auditId: Id<"audits">, kind: "probe" | "heal"): Promise<Sandbox> {
-  const daytona = daytonaClient();
-  await ensureSnapshot(daytona, () =>
-    ctx.runMutation(internal.pipeline.log, {
-      auditId,
-      message: "Building the browser image. This happens once and takes a few minutes.",
-    }),
+/** Makes sure the image every sandbox starts from is there. */
+export async function ensureImage(log: (message: string) => Promise<unknown>): Promise<void> {
+  await ensureSnapshot(daytonaClient(), () =>
+    log("Building the browser image. This happens once and takes a few minutes."),
   ).catch((error: unknown) => {
     if (error instanceof DaytonaForbiddenError)
       throw new AuditError(`Daytona refused DAYTONA_API_KEY. It needs ${DAYTONA_PERMISSIONS.join(", ")}.`);
     throw error;
   });
+}
+
+/** Starts a sandbox, records it for cleanup, and uploads the probe files. */
+export async function openSandbox(
+  ctx: ActionCtx,
+  owner: { auditId: Id<"audits"> } | { runId: Id<"runs"> },
+  kind: "probe" | "heal" | "evolve" | "prove",
+  log: (message: string) => Promise<unknown>,
+): Promise<Sandbox> {
+  const daytona = daytonaClient();
+  await ensureImage(log);
   const sandbox = await daytona.create(
     {
       snapshot: SNAPSHOT,
-      labels: { app: "anneal", audit: auditId, kind },
+      labels: { app: "anneal", ...("runId" in owner ? { run: owner.runId } : { audit: owner.auditId }), kind },
       // Backstops in case nothing on our side survives to delete it.
       ephemeral: true,
       autoStopInterval: 15,
@@ -84,7 +92,7 @@ export async function openSandbox(ctx: ActionCtx, auditId: Id<"audits">, kind: "
     { timeout: 180 },
   );
   try {
-    await ctx.runMutation(internal.pipeline.addSandbox, { auditId, sandboxId: sandbox.id });
+    await ctx.runMutation(internal.pipeline.addSandbox, { ...owner, sandboxId: sandbox.id });
     await exec(sandbox, `mkdir -p ${RUN}`);
     await sandbox.fs.uploadFiles(
       Object.entries(SANDBOX_FILES).map(([name, text]) => ({

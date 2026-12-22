@@ -8,6 +8,8 @@ import { Loading } from "./components/ui";
 import Home from "./pages/home";
 import "./styles.css";
 
+const Check = lazy(() => import("./pages/check"));
+const Evolution = lazy(() => import("./pages/evolution"));
 const Audit = lazy(() => import("./pages/audit"));
 const Finding = lazy(() => import("./pages/finding"));
 const Sites = lazy(() => import("./pages/sites"));
@@ -20,6 +22,8 @@ function Pages() {
       <Suspense fallback={<Loading label="Loading the page" />}>
         <Switch>
           <Route path="/" component={Home} />
+          <Route path="/check" component={Check} />
+          <Route path="/e/:slug">{({ slug }) => <Evolution slug={slug} />}</Route>
           <Route path="/sites" component={Sites} />
           <Route path="/s/:siteId">{({ siteId }) => <Site siteId={siteId} />}</Route>
           <Route path="/a/:slug">{({ slug }) => <Audit slug={slug} />}</Route>

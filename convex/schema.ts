@@ -4,17 +4,26 @@ import {
   vCategory,
   vComparison,
   vEvidence,
+  vGuards,
   vHealStatus,
   vLevel,
   vMode,
+  vOperator,
   vOutcome,
+  vPlace,
   vProbeStatus,
+  vProof,
   vRecheck,
+  vRepo,
   vRouteSource,
+  vRunStatus,
   vSeverity,
   vSeverityCounts,
+  vSpeed,
   vStatus,
+  vTests,
   vVerification,
+  vVersionStatus,
 } from "./validators";
 
 export default defineSchema({
@@ -183,14 +192,94 @@ export default defineSchema({
     .index("by_site", ["siteId", "updatedAt"])
     .index("by_site_key", ["siteId", "findingKey"]),
 
+  /** One evolution of one app. */
+  runs: defineTable({
+    clientId: v.string(),
+    name: v.string(),
+    /** Missing for the example shop, which is made on the machine. */
+    repo: v.optional(vRepo),
+    status: vRunStatus,
+    shareSlug: v.string(),
+    error: v.optional(v.string()),
+    startedAt: v.number(),
+    /** When its turn came. */
+    beganAt: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+    workflowId: v.optional(v.string()),
+    commit: v.optional(v.string()),
+    generation: v.number(),
+    generations: v.number(),
+    temperature: v.number(),
+    /** Whether a model could write code for this run. */
+    rewrites: v.boolean(),
+    llmTokensUsed: v.number(),
+    base: v.optional(vSpeed),
+    guards: v.optional(vGuards),
+    tests: v.optional(vTests),
+    bestId: v.optional(v.id("versions")),
+    bestEnergy: v.number(),
+    /** The machine of the final race, and what each turn on it measured. */
+    arena: v.optional(v.object({ sandboxId: v.string(), place: vPlace })),
+    turns: v.optional(v.array(v.id("_storage"))),
+    proof: v.optional(vProof),
+    filmBeforeId: v.optional(v.id("_storage")),
+    filmAfterId: v.optional(v.id("_storage")),
+  })
+    .index("by_slug", ["shareSlug"])
+    .index("by_client", ["clientId", "startedAt"])
+    .index("by_status", ["status", "startedAt"]),
+
+  /** The machines of a run. Each one holds a version and tries changes on it. */
+  machines: defineTable({
+    runId: v.id("runs"),
+    machine: v.number(),
+    sandboxId: v.string(),
+    place: vPlace,
+    commit: v.string(),
+    tests: vTests,
+    /** Set once the original was measured here. */
+    measured: v.optional(
+      v.object({ speed: vSpeed, noise: v.number(), reportId: v.id("_storage"), currentId: v.id("versions") }),
+    ),
+  }).index("by_run", ["runId", "machine"]),
+
+  versions: defineTable({
+    runId: v.id("runs"),
+    machine: v.number(),
+    generation: v.number(),
+    temperature: v.number(),
+    parentId: v.optional(v.id("versions")),
+    partnerId: v.optional(v.id("versions")),
+    operator: v.optional(vOperator),
+    title: v.string(),
+    explanation: v.optional(v.string()),
+    status: vVersionStatus,
+    speed: v.optional(vSpeed),
+    energy: v.optional(v.number()),
+    /** Why it was kept or not. */
+    reason: v.optional(v.string()),
+    /** Everything that differs from the original, images included, and the part a person can read. */
+    patchId: v.optional(v.id("_storage")),
+    diffId: v.optional(v.id("_storage")),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  }).index("by_run", ["runId", "generation", "machine"]),
+
+  runSteps: defineTable({ runId: v.id("runs"), message: v.string(), level: vLevel, at: v.number() }).index("by_run", [
+    "runId",
+    "at",
+  ]),
+
   /** Every sandbox we start, so a crash can never leave one running. */
   sandboxes: defineTable({
-    auditId: v.id("audits"),
+    auditId: v.optional(v.id("audits")),
+    runId: v.optional(v.id("runs")),
     sandboxId: v.string(),
     deleted: v.boolean(),
     createdAt: v.number(),
   })
     .index("by_audit", ["auditId", "deleted"])
+    .index("by_run", ["runId", "deleted"])
     .index("by_sandbox", ["sandboxId"])
     .index("by_deleted", ["deleted", "createdAt"]),
 });

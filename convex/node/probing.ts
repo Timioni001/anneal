@@ -32,7 +32,7 @@ export const run = internalAction({
         status: "probing",
         message: "Starting a Daytona sandbox",
       });
-      const sandbox = await openSandbox(ctx, auditId, "probe");
+      const sandbox = await openSandbox(ctx, { auditId }, "probe", log);
       try {
         await log(
           `Opening ${routes.length} ${routes.length === 1 ? "page" : "pages"} in Chromium, one a second${site.ownerVerified ? ", then pressing every button. Nothing it tries to save gets through" : ", read-only"}`,

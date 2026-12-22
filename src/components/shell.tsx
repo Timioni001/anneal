@@ -1,4 +1,4 @@
-import { Command, House, LayoutGrid, Moon, Search, Sun } from "lucide-react";
+import { Command, HeartPulse, House, LayoutGrid, Moon, Search, Sun } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { toggleTheme, useTheme } from "@/lib/theme";
@@ -8,7 +8,8 @@ import { cx } from "./ui";
 const Palette = lazy(() => import("./palette"));
 const Toaster = lazy(() => import("sonner").then((module) => ({ default: module.Toaster })));
 
-const onHome = (path: string) => path === "/";
+const onHome = (path: string) => path === "/" || path.startsWith("/e/");
+const onCheck = (path: string) => path === "/check" || path.startsWith("/a/");
 const onSites = (path: string) => path === "/sites" || path.startsWith("/s/");
 
 function ThemeSwitch({ className }: { className: string }) {
@@ -86,7 +87,10 @@ export function Shell({ children }: { children: ReactNode }) {
           </Link>
           <nav aria-label="Main" className="ml-4 hidden md:flex">
             <Link href="/" className={top} aria-current={onHome(path) ? "page" : undefined}>
-              New audit
+              Evolve
+            </Link>
+            <Link href="/check" className={top} aria-current={onCheck(path) ? "page" : undefined}>
+              Health check
             </Link>
             <Link href="/sites" className={top} aria-current={onSites(path) ? "page" : undefined}>
               My sites
@@ -120,8 +124,16 @@ export function Shell({ children }: { children: ReactNode }) {
         aria-label="Main"
         className="on-night fixed bottom-[calc(0.875rem+env(safe-area-inset-bottom))] left-1/2 z-30 flex -translate-x-1/2 gap-1 rounded-full border border-night-line bg-night p-1.5 shadow-2 md:hidden"
       >
-        <Link href="/" className={bottom} aria-label="New audit" aria-current={onHome(path) ? "page" : undefined}>
+        <Link href="/" className={bottom} aria-label="Evolve" aria-current={onHome(path) ? "page" : undefined}>
           <House aria-hidden className="size-5" />
+        </Link>
+        <Link
+          href="/check"
+          className={bottom}
+          aria-label="Health check"
+          aria-current={onCheck(path) ? "page" : undefined}
+        >
+          <HeartPulse aria-hidden className="size-5" />
         </Link>
         <Link href="/sites" className={bottom} aria-label="My sites" aria-current={onSites(path) ? "page" : undefined}>
           <LayoutGrid aria-hidden className="size-5" />

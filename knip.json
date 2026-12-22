@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["probe/*.{ts,mjs}", "convex/**/*.ts", "scripts/*.{ts,mjs}"],
+  "ignoreBinaries": ["unshare"],
   "project": ["{convex,probe,scripts,shared,src,tests}/**/*.{ts,tsx,mjs,css}"]
 }

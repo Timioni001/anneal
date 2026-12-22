@@ -627,10 +627,10 @@ export const finish = internalMutation({
 });
 
 export const addSandbox = internalMutation({
-  args: { auditId: v.id("audits"), sandboxId: v.string() },
+  args: { auditId: v.optional(v.id("audits")), runId: v.optional(v.id("runs")), sandboxId: v.string() },
   returns: v.null(),
-  handler: async (ctx, { auditId, sandboxId }) => {
-    await ctx.db.insert("sandboxes", { auditId, sandboxId, deleted: false, createdAt: Date.now() });
+  handler: async (ctx, { sandboxId, ...owner }) => {
+    await ctx.db.insert("sandboxes", { ...owner, sandboxId, deleted: false, createdAt: Date.now() });
     return null;
   },
 });
@@ -649,18 +649,23 @@ export const markSandboxDeleted = internalMutation({
 });
 
 export const liveSandboxes = internalQuery({
-  args: { auditId: v.optional(v.id("audits")), createdBefore: v.optional(v.number()) },
+  args: { auditId: v.optional(v.id("audits")), runId: v.optional(v.id("runs")), createdBefore: v.optional(v.number()) },
   returns: v.array(v.string()),
-  handler: async (ctx, { auditId, createdBefore }) => {
-    const rows = auditId
+  handler: async (ctx, { auditId, runId, createdBefore }) => {
+    const rows = runId
       ? await ctx.db
           .query("sandboxes")
-          .withIndex("by_audit", (q) => q.eq("auditId", auditId).eq("deleted", false))
-          .take(10)
-      : await ctx.db
-          .query("sandboxes")
-          .withIndex("by_deleted", (q) => q.eq("deleted", false).lt("createdAt", createdBefore ?? 0))
-          .take(50);
+          .withIndex("by_run", (q) => q.eq("runId", runId).eq("deleted", false))
+          .take(20)
+      : auditId
+        ? await ctx.db
+            .query("sandboxes")
+            .withIndex("by_audit", (q) => q.eq("auditId", auditId).eq("deleted", false))
+            .take(10)
+        : await ctx.db
+            .query("sandboxes")
+            .withIndex("by_deleted", (q) => q.eq("deleted", false).lt("createdAt", createdBefore ?? 0))
+            .take(50);
     return rows.map((row) => row.sandboxId);
   },
 });

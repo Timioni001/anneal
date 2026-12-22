@@ -1,4 +1,4 @@
-/** Runs the whole pipeline against local stand-ins: npm run test:pipeline -- [watch|heal] */
+/** Runs the whole pipeline against local stand-ins: npm run test:pipeline -- [watch|heal|evolve] */
 import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { startServices } from "./services";
 const PORT = 4010;
 const TARGET = "https://the-internet.herokuapp.com";
 const PAGES = ["/", "/login", "/javascript_error", "/broken_images"];
+const evolve = process.argv[2] === "evolve";
 const heal = process.argv[2] !== "watch";
 const keepOpen = process.argv.includes("--keep");
 
@@ -72,7 +73,17 @@ const set = spawnSync("npx", ["convex", "env", "set", "--force", "--from-file", 
 rmSync(dir, { recursive: true });
 if (set.status !== 0) throw new Error(set.stderr);
 
-const args = ["tsx", "scripts/audit-check.ts", TARGET, ...(heal ? ["https://github.com/anneal-fixture/site"] : [])];
+if (evolve) {
+  // A run that was cut short last time would keep its place in line.
+  const reset = spawnSync("npx", ["convex", "import", "--replace-all", "-y", "tests/ui/fixture.zip"], {
+    env,
+    encoding: "utf8",
+  });
+  if (reset.status !== 0) throw new Error(reset.stderr);
+}
+const args = evolve
+  ? ["tsx", "scripts/evolve-check.ts"]
+  : ["tsx", "scripts/audit-check.ts", TARGET, ...(heal ? ["https://github.com/anneal-fixture/site"] : [])];
 const code = await new Promise<number>((done) => {
   spawn("npx", args, { env, stdio: "inherit" }).on("exit", (status) => done(status ?? 1));
 });

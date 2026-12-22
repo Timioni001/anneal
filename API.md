@@ -8,31 +8,36 @@ Errors meant for people are thrown as `ConvexError` with `data: { code, message 
 
 ## Mutations
 
-| Function                    | Arguments                                                       | Returns                                                                                        |
-| --------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `sites.createSite`          | `url`, `repoUrl?`, `clientId`                                   | Site id. The same origin and client return the same site, and update its repo if one is given. |
-| `audits.startAudit`         | `siteId`, `mode: "watch" \| "heal"`, `clientId`                 | `{ auditId, shareSlug }`. If the site has an audit running, returns that one.                  |
-| `sites.setRecheck`          | `siteId`, `schedule: "off" \| "daily"`, `clientId`              | `null`                                                                                         |
-| `sites.requestVerification` | `siteId`, `clientId`                                            | `{ token, metaTag, fileUrl, fileContents }`. Publish either the tag or the file.               |
-| `sites.checkVerification`   | `siteId`, `clientId`                                            | `null`. The result arrives in `verificationStatus` on `getSite`.                               |
-| `sites.linkSentry`          | `siteId`, `clientId`, `sentry: { org, project, token } \| null` | `null`. Passing `null` unlinks and deletes the token.                                          |
+| Function                    | Arguments                                                       | Returns                                                                                                        |
+| --------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `sites.createSite`          | `url`, `repoUrl?`, `clientId`                                   | Site id. The same origin and client return the same site, and update its repo if one is given.                 |
+| `audits.startAudit`         | `siteId`, `mode: "watch" \| "heal"`, `clientId`                 | `{ auditId, shareSlug }`. If the site has an audit running, returns that one.                                  |
+| `sites.setRecheck`          | `siteId`, `schedule: "off" \| "daily"`, `clientId`              | `null`                                                                                                         |
+| `sites.requestVerification` | `siteId`, `clientId`                                            | `{ token, metaTag, fileUrl, fileContents }`. Publish either the tag or the file.                               |
+| `sites.checkVerification`   | `siteId`, `clientId`                                            | `null`. The result arrives in `verificationStatus` on `getSite`.                                               |
+| `sites.linkSentry`          | `siteId`, `clientId`, `sentry: { org, project, token } \| null` | `null`. Passing `null` unlinks and deletes the token.                                                          |
+| `evolution.startRun`        | `clientId`, `repo?`                                             | `{ shareSlug }`. Without `repo` it evolves the example shop. If this client has a run going, returns that one. |
 
 ## Queries
 
 All of them update live when you subscribe.
 
-| Function                | Arguments                                              | Returns                                                                      |
-| ----------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `audits.getAudit`       | `auditId?` or `shareSlug?`, `clientId?`                | The audit, or `null`                                                         |
-| `audits.listSteps`      | `auditId`, `order?: "asc" \| "desc"`, `paginationOpts` | A page of log lines in time order                                            |
-| `audits.listRoutes`     | `auditId`                                              | Up to 40 pages in the order they are opened                                  |
-| `audits.listControls`   | `auditId`                                              | Up to 120 buttons and other controls, with the `outcome` of pressing each    |
-| `audits.listFindings`   | `auditId`, `clientId?`                                 | Up to 100 findings, worst first, without traces or patches                   |
-| `audits.getFinding`     | `findingId`, `clientId?`                               | One finding with evidence, screenshot URL, tests, trace and patch, or `null` |
-| `audits.listAudits`     | `siteId`, `limit?` (30, at most 100), `clientId?`      | The site's audits, newest first                                              |
-| `audits.getRegressions` | `siteId`, `clientId?`                                  | Up to 100 bugs with `state: "open" \| "fixed" \| "reappeared"`               |
-| `sites.getSite`         | `siteId`, `clientId?`                                  | The site, or `null`. `canManage` says whether this client may change it.     |
-| `sites.listSites`       | `clientId`                                             | Sites this client added, newest first                                        |
+| Function                 | Arguments                                              | Returns                                                                      |
+| ------------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `audits.getAudit`        | `auditId?` or `shareSlug?`, `clientId?`                | The audit, or `null`                                                         |
+| `audits.listSteps`       | `auditId`, `order?: "asc" \| "desc"`, `paginationOpts` | A page of log lines in time order                                            |
+| `audits.listRoutes`      | `auditId`                                              | Up to 40 pages in the order they are opened                                  |
+| `audits.listControls`    | `auditId`                                              | Up to 120 buttons and other controls, with the `outcome` of pressing each    |
+| `audits.listFindings`    | `auditId`, `clientId?`                                 | Up to 100 findings, worst first, without traces or patches                   |
+| `audits.getFinding`      | `findingId`, `clientId?`                               | One finding with evidence, screenshot URL, tests, trace and patch, or `null` |
+| `audits.listAudits`      | `siteId`, `limit?` (30, at most 100), `clientId?`      | The site's audits, newest first                                              |
+| `audits.getRegressions`  | `siteId`, `clientId?`                                  | Up to 100 bugs with `state: "open" \| "fixed" \| "reappeared"`               |
+| `sites.getSite`          | `siteId`, `clientId?`                                  | The site, or `null`. `canManage` says whether this client may change it.     |
+| `sites.listSites`        | `clientId`                                             | Sites this client added, newest first                                        |
+| `evolution.getRun`       | `shareSlug`                                            | `{ run, versions, waiting }`, or `null`. `waiting` is its place in line      |
+| `evolution.listRunSteps` | `runId`                                                | Log lines, newest first                                                      |
+| `evolution.listRuns`     | `clientId`                                             | Runs this client started, newest first                                       |
+| `evolution.exampleRun`   | none                                                   | The last proved run of the example shop, or `null`                           |
 
 Security findings are private. Pass the `clientId` that added the site to get them, and the counts and score that include them. Without it they are left out as if they did not exist. The report never holds them.
 

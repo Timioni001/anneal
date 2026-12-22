@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { z } from "zod";
 import { internalAction } from "../_generated/server";
 import { requireEnv } from "./errors";
-import { FixConversation } from "./llm";
+import { fixConversation } from "./llm";
 import { DAYTONA_PERMISSIONS } from "./sandbox";
 import { searchIssues } from "./sentryApi";
 
@@ -31,7 +31,7 @@ const CHECKS: Record<string, () => Promise<string>> = {
   },
   async anthropic() {
     let tokens = 0;
-    const chat = new FixConversation(20_000, async (spent) => (tokens += spent));
+    const chat = fixConversation(20_000, async (spent) => (tokens += spent));
     const answer = await chat.ask(
       "Bug: add(1, 2) returns -1. File add.js:\nexport const add = (a, b) => a - b;\nWrite the fix.",
       120_000,
