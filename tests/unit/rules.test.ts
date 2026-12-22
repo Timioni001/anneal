@@ -71,6 +71,11 @@ describe("severity", () => {
     expect(rate({ kind: "slow" })).toBe("low");
     expect(rate({ kind: "mixed_content" })).toBe("low");
   });
+  it("rates a dead button by its page, and a placeholder link low", () => {
+    expect(rate({ kind: "dead_control", isKeyPage: true })).toBe("high");
+    expect(rate({ kind: "dead_control" })).toBe("medium");
+    expect(rate({ kind: "dead_control", isKeyPage: true, isLink: true })).toBe("low");
+  });
   it("plays down third-party trouble", () => expect(rate({ kind: "http_error", thirdParty: true })).toBe("low"));
   it("takes the worst of a group", () => expect(worstSeverity(["low", "high", "medium"])).toBe("high"));
 });

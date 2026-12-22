@@ -1,3 +1,4 @@
+import type { ControlTarget } from "./press";
 import type { Category, RawErrorKind } from "./types";
 import { normalizeMessage } from "./normalize";
 
@@ -11,6 +12,8 @@ export interface ReproInput {
   /** Failing URL for link, asset and request problems. */
   resourceUrl?: string;
   slowMs: number;
+  /** Set when the problem only shows after pressing this control. */
+  control?: ControlTarget;
 }
 
 const q = (value: string): string => JSON.stringify(value).replace(/\u2028|\u2029/g, " ");
@@ -25,7 +28,38 @@ const OPEN = `  await page.goto(BASE_URL + PAGE, { waitUntil: "load" });
   await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
   await page.waitForTimeout(500);`;
 
+const locator = (control: ControlTarget): string =>
+  control.role && control.nth !== undefined
+    ? `page.getByRole(${q(control.role)}, { name: ${q(control.label)}, exact: true }).nth(${control.nth})`
+    : `page.locator(${q(control.css)})`;
+
+/** A missing control is an error and not a failed check: it neither proves the bug nor the fix. */
+const find = (control: ControlTarget): string => `  const control = ${locator(control)};
+  await control.waitFor({ timeout: 10_000 }).catch(() => {
+    throw new Error(${q(`"${control.label}" is not on the page`)});
+  });`;
+
+/** Pressing must be as safe in the test as it was in the audit. */
+const HOLD = `  // Nothing is saved or sent: only requests that read go through.
+  await page.route("**/*", (route) => {
+    const request = route.request();
+    const reads = ["GET", "HEAD", "OPTIONS"].includes(request.method());
+    const convexQuery = /\\.convex\\.cloud\\/api\\/query(_at_ts|_ts)?$/.test(request.url());
+    return reads || convexQuery ? route.continue() : route.abort();
+  });
+  await page.routeWebSocket(/\\/api\\/\\d[\\w.-]*\\/sync$/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (/"type":"(Connect|ModifyQuerySet|Authenticate|Event)"/.test(String(message))) server.send(message);
+    });
+  });
+`;
+
 function body(input: ReproInput): { name: string; lines: string } {
+  // The page is opened, and the control pressed when there is one.
+  const open = input.control
+    ? `${OPEN}\n${find(input.control)}\n  await control.click();\n  await page.waitForTimeout(2000);`
+    : OPEN;
   const resource = input.resourceUrl ? relative(input.resourceUrl, input.origin) : "/";
   switch (input.kind) {
     case "uncaught":
@@ -51,8 +85,61 @@ function body(input: ReproInput): { name: string; lines: string } {
       .slice(0, 300);
   const seen = [];
 ${listen}
-${OPEN}
+${open}
   expect(seen.filter((text) => normalize(text) === BUG)).toEqual([]);`,
+      };
+    }
+    case "dead_control": {
+      const control = input.control!;
+      return {
+        name: `answers when "${control.label}" is pressed`,
+        lines: `  const answers = [];
+  const before = new Set();
+  let pressed = false;
+  page.on("request", (request) => {
+    const url = request.url().split("?")[0];
+    if (!pressed) before.add(url);
+    else if (!before.has(url)) answers.push("request to " + url);
+  });
+  page.on("dialog", (dialog) => (answers.push("dialog"), dialog.dismiss()));
+  for (const event of ["popup", "download", "filechooser"]) page.on(event, () => answers.push(event));
+  await page.addInitScript(() => {
+    window.answers = [];
+    const watch = (owner, name) => {
+      const original = owner?.[name];
+      if (original) owner[name] = function (...args) { window.answers.push(name); return original.apply(this, args); };
+    };
+    watch(window.Clipboard?.prototype, "writeText");
+    watch(Storage.prototype, "setItem");
+    watch(Element.prototype, "scrollIntoView");
+    watch(window, "scrollTo");
+    watch(HTMLMediaElement.prototype, "play");
+  });
+${OPEN}
+${find(control)}
+  await control.hover();
+  await page.evaluate(async () => {
+    // Parts of the page that change by themselves do not count as an answer.
+    const busy = new Set();
+    let pressed = false;
+    new MutationObserver((records) => {
+      for (const { target } of records) {
+        if (!pressed) busy.add(target);
+        else if (!busy.has(target)) window.answers.push("the page changed");
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    await new Promise((done) => setTimeout(done, 1000));
+    window.answers.length = 0;
+    pressed = true;
+  });
+  const address = () => page.url().replace(/#$/, "");
+  const start = address();
+  pressed = true;
+  await control.click();
+  await page.waitForTimeout(2000);
+  if (address() !== start) answers.push("the address changed");
+  answers.push(...(await page.evaluate(() => window.answers ?? []).catch(() => ["navigation"])));
+  expect(answers, ${q(`"${control.label}" does nothing`)}).not.toEqual([]);`,
       };
     }
     case "document_error":
@@ -112,7 +199,7 @@ ${OPEN}
       failures.push(request.failure()?.errorText + " " + request.url());
     }
   });
-${OPEN}
+${open}
   expect(failures).toEqual([]);`,
       };
     case "mixed_content":
@@ -151,7 +238,7 @@ const BASE_URL = (process.env.BASE_URL || ${q(input.origin)}).replace(/\\/$/, ""
 const PAGE = ${q(input.pagePath)};
 
 test(${q(`${input.pagePath} ${name}`)}, async ({ page }) => {
-${lines}
+${input.control ? HOLD : ""}${lines}
 });
 `;
 }

@@ -3,6 +3,8 @@ import type { RawErrorKind, Severity } from "./types";
 export interface SeverityInput {
   kind: RawErrorKind;
   status?: number;
+  /** A placeholder link matters less than a button. */
+  isLink?: boolean;
   isKeyPage: boolean;
   thirdParty: boolean;
 }
@@ -24,6 +26,9 @@ export function severityFor(input: SeverityInput): Severity {
       return (input.status ?? 0) >= 500 ? "high" : "medium";
     case "broken_asset":
       return (input.status ?? 0) >= 500 ? "high" : "medium";
+    case "dead_control":
+      if (input.isLink) return "low";
+      return input.isKeyPage ? "high" : "medium";
     case "request_failed":
     case "console":
       return "medium";

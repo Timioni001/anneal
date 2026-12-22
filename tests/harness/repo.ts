@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** A tiny app with the same two bugs as pages of the-internet.herokuapp.com. Test input, not a demo. */
+/** A tiny app with the same two bugs as pages of the-internet.herokuapp.com, and a button that does nothing. Test input, not a demo. */
 const FILES: Record<string, string> = {
   "package.json": JSON.stringify(
     { name: "fixture", private: true, type: "module", scripts: { start: "node server.js", test: "node --test" } },
@@ -25,7 +25,7 @@ http
   })
   .listen(process.env.PORT ?? 3000, () => console.log("listening on port 3000"));
 `,
-  "pages/home.html": "<!doctype html><title>Home</title><h1>Home</h1>\n",
+  "pages/home.html": '<!doctype html><title>Home</title><h1>Home</h1>\n<button id="start">Get started</button>\n',
   "pages/login.html": "<!doctype html><title>Login</title><form><input name=user></form>\n",
   "pages/error.html": `<!doctype html>
 <title>Page with JavaScript errors on load</title>

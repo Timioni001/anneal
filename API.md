@@ -26,6 +26,7 @@ All of them update live when you subscribe.
 | `audits.getAudit`       | `auditId?` or `shareSlug?`                             | The audit, or `null`                                                         |
 | `audits.listSteps`      | `auditId`, `order?: "asc" \| "desc"`, `paginationOpts` | A page of log lines in time order                                            |
 | `audits.listRoutes`     | `auditId`                                              | Up to 40 pages in the order they are opened                                  |
+| `audits.listControls`   | `auditId`                                              | Up to 120 buttons and other controls, with the `outcome` of pressing each    |
 | `audits.listFindings`   | `auditId`                                              | Up to 100 findings, worst first, without traces or patches                   |
 | `audits.getFinding`     | `findingId`                                            | One finding with evidence, screenshot URL, tests, trace and patch, or `null` |
 | `audits.listAudits`     | `siteId`, `limit?` (30, at most 100)                   | The site's audits, newest first                                              |
@@ -35,16 +36,17 @@ All of them update live when you subscribe.
 
 ## Actions
 
-| Function                      | Arguments   | Returns                                                    |
-| ----------------------------- | ----------- | ---------------------------------------------------------- |
-| `reports.getPatchDownloadUrl` | `findingId` | A URL for the patch file, or `null`                        |
-| `reports.getAuditReport`      | `auditId`   | The audit with its pages, findings and steps in one object |
+| Function                      | Arguments   | Returns                                                              |
+| ----------------------------- | ----------- | -------------------------------------------------------------------- |
+| `reports.getPatchDownloadUrl` | `findingId` | A URL for the patch file, or `null`                                  |
+| `reports.getAuditReport`      | `auditId`   | The audit with its pages, controls, findings and steps in one object |
 
 ## Values
 
 - **Audit status:** `queued`, `mapping`, `probing`, `grouping`, `healing`, `done`, `failed`. A failed audit explains itself in `error`.
 - **Severity:** `critical`, `high`, `medium`, `low`.
-- **Category:** `crash`, `network`, `broken_link`, `broken_asset`, `slow`, `mixed_content`, `api_error`.
+- **Category:** `crash`, `network`, `broken_link`, `broken_asset`, `slow`, `mixed_content`, `api_error`, `dead_button`.
+- **Control outcome:** `works`, `held`, `breaks`, `dead`, `quiet`, `skipped`, `listed`. [ARCHITECTURE.md](ARCHITECTURE.md#pressing-buttons) explains them.
 - **Heal status:** `pending` (not attempted), `reproduced`, `not_reproduced`, `patched` (the bug is gone but the fix is not verified), `verified`, `failed`. `healNote` says why.
 
 ## Example

@@ -29,6 +29,19 @@ export function nextFix(prompt: string, earlier: number): Fix | null {
       regression_test: imageTest(name),
     };
   }
+  if (prompt.includes("does nothing when pressed")) {
+    return {
+      explanation: "No code was attached to the button. It now welcomes the visitor.",
+      diff: `--- a/pages/home.html\n+++ b/pages/home.html\n@@ -1,2 +1,3 @@\n <!doctype html><title>Home</title><h1>Home</h1>\n <button id="start">Get started</button>\n+<script>document.getElementById("start").onclick = () => (document.querySelector("h1").textContent = "Welcome");</script>\n`,
+      regression_test: `import { test, expect } from "@playwright/test";
+test("Get started welcomes the visitor", async ({ page }) => {
+  await page.goto(process.env.BASE_URL + "/");
+  await page.getByRole("button", { name: "Get started" }).click();
+  await expect(page.locator("h1")).toHaveText("Welcome", { timeout: 3000 });
+});
+`,
+    };
+  }
   if (!prompt.includes("xyz")) return null;
   const header =
     "--- a/static/load.js\n+++ b/static/load.js\n@@ -1,4 +1,4 @@\n function loadError() {\n-  var xx = document.propertyThatDoesNotExist.xyz;\n";

@@ -3,12 +3,13 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalQuery } from "./_generated/server";
 import { userError } from "./access";
-import { vFindingDetail, vPublicAudit, vPublicRoute, vPublicStep } from "./validators";
+import { vFindingDetail, vPublicAudit, vPublicControl, vPublicRoute, vPublicStep } from "./validators";
 
 const vReport = v.object({
   generatedAt: v.number(),
   audit: vPublicAudit,
   routes: v.array(vPublicRoute),
+  controls: v.array(vPublicControl),
   findings: v.array(vFindingDetail),
   steps: v.array(vPublicStep),
 });
@@ -34,10 +35,11 @@ export const getAuditReport = action({
   args: { auditId: v.id("audits") },
   returns: vReport,
   handler: async (ctx, { auditId }): Promise<Infer<typeof vReport>> => {
-    const [audit, routes, summaries] = await Promise.all([
+    const [audit, routes, summaries, controls] = await Promise.all([
       ctx.runQuery(api.audits.getAudit, { auditId }),
       ctx.runQuery(api.audits.listRoutes, { auditId }),
       ctx.runQuery(api.audits.listFindings, { auditId }),
+      ctx.runQuery(api.audits.listControls, { auditId }),
     ]);
     if (!audit) throw userError("not_found", "That audit does not exist.");
     const details = await Promise.all(
@@ -59,6 +61,7 @@ export const getAuditReport = action({
       generatedAt: Date.now(),
       audit,
       routes,
+      controls,
       findings: details.filter((finding) => finding !== null),
       steps,
     };

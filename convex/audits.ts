@@ -12,6 +12,7 @@ import {
   vFindingSummary,
   vMode,
   vPublicAudit,
+  vPublicControl,
   vPublicRegression,
   vPublicRoute,
   vPublicStep,
@@ -176,6 +177,19 @@ export const listRoutes = query({
       .withIndex("by_audit", (q) => q.eq("auditId", auditId))
       .take(LIMITS.maxPages);
     return routes.map(publicRoute);
+  },
+});
+
+/** Every button found, in the order it was pressed. */
+export const listControls = query({
+  args: { auditId: v.id("audits") },
+  returns: v.array(vPublicControl),
+  handler: async (ctx, { auditId }) => {
+    const rows = await ctx.db
+      .query("controls")
+      .withIndex("by_audit", (q) => q.eq("auditId", auditId))
+      .take(LIMITS.maxControls);
+    return rows.map(({ _id, routeId, label, outcome, note }) => ({ _id, routeId, label, outcome, note: note ?? null }));
   },
 });
 

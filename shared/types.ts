@@ -1,3 +1,5 @@
+import type { ControlTarget } from "./press";
+
 /** Shared vocabulary for the backend, the probe and the UI. One place, no duplicates. */
 
 export const AUDIT_MODES = ["watch", "heal"] as const;
@@ -17,6 +19,7 @@ export const CATEGORIES = [
   "slow",
   "mixed_content",
   "api_error",
+  "dead_button",
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -34,9 +37,15 @@ export const LIMITS = {
   maxPages: 40,
   /** Same-origin links that were not mapped are checked with a single GET each. */
   maxLinkChecks: 20,
+  /** Buttons pressed on one page, and in one audit. */
+  maxControlsPerPage: 40,
+  maxControls: 120,
   minNavigationIntervalMs: 1000,
   probePhaseMs: 10 * 60_000,
   healPhaseMs: 20 * 60_000,
+  /** Pressing the buttons of Heal's copy of the repo. */
+  pressCopyMs: 5 * 60_000,
+  maxCopyPages: 15,
   maxHealFindings: 5,
   maxPatchAttempts: 3,
   maxFindings: 100,
@@ -55,7 +64,8 @@ export type RawErrorKind =
   | "broken_link"
   | "broken_asset"
   | "mixed_content"
-  | "slow";
+  | "slow"
+  | "dead_control";
 
 interface HttpExchange {
   method: string;
@@ -75,6 +85,12 @@ export interface RawError {
   message: string;
   stack?: string;
   exchange?: HttpExchange;
+  /** The control that was pressed when this happened. */
+  control?: ControlTarget;
+  /** Seen in the sandbox copy of the repo, not on the live site. */
+  onCopy?: boolean;
+  /** Storage id of a picture taken at that moment. */
+  screenshotId?: string;
   thirdParty: boolean;
 }
 

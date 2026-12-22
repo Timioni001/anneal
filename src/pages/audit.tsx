@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Link, useLocation, useSearchParams } from "wouter";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import type { ControlOutcome } from "@shared/press";
 import { Activity } from "@/components/activity";
 import { CategoryIcon } from "@/components/category-icon";
 import { Missing } from "@/components/boundary";
@@ -28,7 +29,7 @@ import {
   useCopy,
 } from "@/components/ui";
 import { clientId, errorMessage } from "@/lib/client";
-import { duration, hostOf, isRunning, longDate, plural, STATUS_LABEL } from "@/lib/format";
+import { duration, hostOf, isRunning, longDate, OUTCOME_LABEL, plural, STATUS_LABEL } from "@/lib/format";
 import { download } from "@/lib/download";
 import { useTitle } from "@/lib/use-title";
 
@@ -141,6 +142,80 @@ function Pages({ routes }: { routes: RouteRow[] | undefined }) {
   );
 }
 
+type Control = FunctionReturnType<typeof api.audits.listControls>[number];
+
+const TONE: Partial<Record<ControlOutcome, string>> = {
+  dead: "text-high",
+  breaks: "text-high",
+  works: "text-steel",
+  held: "text-steel",
+};
+/** Broken ones first. */
+const ORDER: readonly ControlOutcome[] = ["dead", "breaks", "works", "held", "quiet", "listed", "skipped"];
+
+function Buttons({
+  controls,
+  routes,
+  audit,
+}: {
+  controls: Control[] | undefined;
+  routes: RouteRow[] | undefined;
+  audit: PublicAudit;
+}) {
+  if (!controls || !routes) return <Skeleton className="h-72" />;
+  if (controls.length === 0)
+    return (
+      <Empty title={isRunning(audit.status) ? "No buttons yet" : "No buttons found"}>
+        {isRunning(audit.status)
+          ? "Buttons appear here once every page has been opened."
+          : "The pages Anneal opened have links and text, and no buttons to press."}
+      </Empty>
+    );
+  const count = (...outcomes: ControlOutcome[]) => controls.filter((c) => outcomes.includes(c.outcome)).length;
+  const path = new Map(routes.map((route) => [route._id, route.path]));
+  const pressed = controls.length - count("listed", "skipped");
+  return (
+    <>
+      {pressed === 0 && count("listed") > 0 ? (
+        <Card className="mb-4 flex flex-wrap items-center justify-between gap-4">
+          <p className="max-w-prose">
+            <span className="block font-medium">
+              Anneal found {plural(count("listed"), "button")} and pressed none.
+            </span>
+            <span className="text-ink-2">It presses buttons only on sites whose owner has verified them.</span>
+          </p>
+          <LinkButton href={`/s/${audit.siteId}?tab=settings`} variant="primary">
+            Verify this site
+          </LinkButton>
+        </Card>
+      ) : (
+        <p className="mb-4 text-ink-2">
+          Pressed {plural(pressed, "button")}: {count("dead")} {count("dead") === 1 ? "does" : "do"} nothing,{" "}
+          {count("breaks")} {count("breaks") === 1 ? "breaks" : "break"}. Anything a button tried to save was stopped.
+        </p>
+      )}
+      <ul className="divide-y divide-line">
+        {[...controls]
+          .sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome))
+          .map((control) => (
+            <li key={control._id} className="flex items-start justify-between gap-4 py-3">
+              <span className="min-w-0">
+                <span className="block font-medium break-words">{control.label}</span>
+                <span className="block text-sm break-words text-ink-2">
+                  <span className="font-mono text-[0.8125rem]">{path.get(control.routeId)}</span>
+                  {control.note ? ` · ${control.note}` : ""}
+                </span>
+              </span>
+              <span className={cx("shrink-0 text-right text-sm font-medium", TONE[control.outcome] ?? "text-ink-2")}>
+                {OUTCOME_LABEL[control.outcome]}
+              </span>
+            </li>
+          ))}
+      </ul>
+    </>
+  );
+}
+
 function Changes({ audit }: { audit: PublicAudit }) {
   const change = audit.comparison;
   if (!change?.previousAuditId) return null;
@@ -219,18 +294,19 @@ function Actions({ audit }: { audit: PublicAudit }) {
   );
 }
 
-type Tab = "findings" | "pages" | "activity";
+type Tab = "findings" | "buttons" | "pages" | "activity";
 
 function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
   const running = isRunning(audit.status);
   const auditId: Id<"audits"> = audit._id;
   const findings = useQuery(api.audits.listFindings, { auditId });
   const routes = useQuery(api.audits.listRoutes, { auditId });
+  const controls = useQuery(api.audits.listControls, { auditId });
   const [params, setParams] = useSearchParams();
   const total = Object.values(audit.findingCounts).reduce((sum, count) => sum + count, 0);
   const asked = params.get("tab");
   const tab: Tab =
-    asked === "findings" || asked === "pages" || asked === "activity"
+    asked === "findings" || asked === "buttons" || asked === "pages" || asked === "activity"
       ? asked
       : total === 0 && audit.status !== "done"
         ? "activity"
@@ -247,6 +323,7 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
           onChange={(value) => setParams({ tab: value }, { replace: true })}
           tabs={[
             { value: "findings", label: "Findings", count: total },
+            { value: "buttons", label: "Buttons", ...(controls ? { count: controls.length } : {}) },
             { value: "pages", label: "Pages", count: audit.pagesFound },
             { value: "activity", label: "Activity" },
           ]}
@@ -254,6 +331,8 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
         <TabPanel tab={tab}>
           {tab === "activity" ? (
             <Activity auditId={auditId} running={running} />
+          ) : tab === "buttons" ? (
+            <Buttons controls={controls} routes={routes} audit={audit} />
           ) : tab === "pages" ? (
             <Pages routes={routes} />
           ) : !findings ? (
@@ -277,8 +356,8 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
             </Empty>
           ) : (
             <Empty title="Nothing broke">
-              Anneal opened {plural(audit.pagesProbed, "page")} and saw no crash, failed request, dead link or missing
-              file. Turn on the daily re-check to hear when that changes.
+              Anneal opened {plural(audit.pagesProbed, "page")} and saw no crash, failed request, dead link, missing
+              file or dead button. Turn on the daily re-check to hear when that changes.
             </Empty>
           )}
         </TabPanel>

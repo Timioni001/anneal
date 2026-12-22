@@ -1,6 +1,7 @@
 import { findingKey, fingerprint } from "./fingerprint";
 import { normalizeMessage } from "./normalize";
 import { severityFor, severityRank, worstSeverity } from "./severity";
+import { pathOf } from "./site";
 import type { PageResult, RawError, Severity } from "./types";
 
 export interface GroupedError {
@@ -19,6 +20,7 @@ export function groupErrors(errors: readonly RawError[], keyPages: ReadonlySet<s
       kind: error.kind,
       isKeyPage: keyPages.has(error.pageUrl),
       thirdParty: error.thirdParty,
+      isLink: error.control?.role === "link",
       ...(error.exchange?.status !== undefined ? { status: error.exchange.status } : {}),
     });
     const group = groups.get(key);
@@ -55,6 +57,11 @@ export function mergeByIssue(groups: readonly GroupedError[], issueOf: ReadonlyM
 const short = (text: string, max = 160): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 export function summarize(error: RawError): string {
+  const text = describe(error);
+  return error.control && error.kind !== "dead_control" ? short(`Pressing "${error.control.label}": ${text}`) : text;
+}
+
+function describe(error: RawError): string {
   const status = error.exchange?.status;
   switch (error.kind) {
     case "uncaught":
@@ -72,6 +79,8 @@ export function summarize(error: RawError): string {
       return short(`${error.exchange?.method ?? "GET"} ${error.path} gets no answer`);
     case "mixed_content":
       return short(`Loads ${error.exchange?.url ?? error.path} without https`);
+    case "dead_control":
+      return short(error.message);
     case "slow":
       return `${error.path} takes too long to load`;
   }
@@ -79,11 +88,18 @@ export function summarize(error: RawError): string {
 
 /** Steps a person can follow to see the bug. */
 export function stepsFor(error: RawError, page: PageResult | undefined): string[] {
-  const steps = [`Open ${error.pageUrl}`];
+  const steps = error.onCopy
+    ? ["Start the repo on your machine", `Open ${pathOf(error.pageUrl)}`]
+    : [`Open ${error.pageUrl}`];
+  if (error.control) steps.push(`Press "${error.control.label}"`);
   switch (error.kind) {
     case "uncaught":
     case "console":
-      steps.push("Wait for the page to finish loading", `The browser console shows: ${short(error.message, 300)}`);
+      if (!error.control) steps.push("Wait for the page to finish loading");
+      steps.push(`The browser console shows: ${short(error.message, 300)}`);
+      break;
+    case "dead_control":
+      steps.push("Nothing happens");
       break;
     case "document_error":
       steps.push(

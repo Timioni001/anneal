@@ -9,6 +9,7 @@ import { render } from "../../scripts/embed-probe.mjs";
 import { SANDBOX_FILES } from "../../shared/generated/sandboxFiles";
 import { buildReproTest } from "../../shared/reproTest";
 import { parseRobots } from "../../shared/robots";
+import type { ControlResult } from "../../shared/press";
 import type { PageResult, RawError } from "../../shared/types";
 import { startBrokenSite } from "./site";
 
@@ -19,6 +20,9 @@ const work = mkdtempSync(resolve("node_modules/.cache/probe-"));
 let site: Awaited<ReturnType<typeof startBrokenSite>>;
 const pages = new Map<string, PageResult>();
 const links: RawError[] = [];
+const controls = new Map<string, ControlResult>();
+const pressed: RawError[] = [];
+const listed: ControlResult[] = [];
 
 async function probe(over: Partial<ProbeConfig>, outDir: string): Promise<Record<string, unknown>[]> {
   const config: ProbeConfig = {
@@ -26,10 +30,13 @@ async function probe(over: Partial<ProbeConfig>, outDir: string): Promise<Record
     urls: [],
     outDir,
     readOnly: true,
+    press: false,
+    maxControls: 60,
+    maxControlsPerPage: 40,
     allowHosts: [site.host],
     robots: parseRobots("User-agent: *\nDisallow: /secret"),
     intervalMs: 300,
-    maxMs: 60_000,
+    maxMs: 80_000,
     maxLinkChecks: 5,
     slowPageMs: 6000,
     maxErrorsPerPage: 25,
@@ -48,7 +55,21 @@ beforeAll(async () => {
   for (const [name, text] of Object.entries(SANDBOX_FILES)) writeFileSync(join(work, name), text);
   site = await startBrokenSite();
   const paths = ["/", "/crash", "/api-page", "/image", "/logs", "/writes", "/clean", "/gone", "/private"];
-  for (const line of await probe({ urls: paths.map((p) => site.origin + p) }, join(work, "a"))) {
+  const at = (names: string[]) => names.map((p) => site.origin + p);
+  const [plain, react, buttons, unverified] = await Promise.all([
+    probe({ urls: at(paths) }, join(work, "a")),
+    probe({ urls: at(["/react"]), press: true }, join(work, "c")),
+    probe({ urls: at(["/controls"]), press: true }, join(work, "d")),
+    probe({ urls: at(["/controls"]) }, join(work, "e")),
+  ]);
+  for (const line of [...react, ...buttons]) {
+    if (line.type !== "control") continue;
+    const result = line.result as ControlResult;
+    controls.set(result.label, result);
+    pressed.push(...(line.errors as RawError[]));
+  }
+  for (const line of unverified) if (line.type === "control") listed.push(line.result as ControlResult);
+  for (const line of plain) {
     if (line.type === "page") pages.set((line.result as PageResult).path, line.result as PageResult);
     if (line.type === "link") links.push(line.error as RawError);
   }
@@ -81,6 +102,26 @@ describe("probe", () => {
     expect(site.seen.every((r) => r.method === "GET")).toBe(true);
     expect(pages.get("/writes")).toMatchObject({ outcome: "ok", blockedWrites: 1 });
   });
+  it("reports a control that does nothing, and only that", () => {
+    const dead = [...controls.values()].filter((c) => c.outcome === "dead").map((c) => c.label);
+    expect(dead.sort()).toEqual(["Careers", "Get started", "Upgrade"]);
+  });
+  it("says what the other controls did", () => {
+    const outcome = (label: string) => controls.get(label)?.outcome;
+    for (const label of ["Menu", "Ask", "Count", "Inside a card", "Copy"]) expect(outcome(label), label).toBe("works");
+    for (const label of ["Totals", "Load more", "Profile"]) expect(outcome(label), label).toBe("breaks");
+    for (const label of ["Log", "Empty handler"]) expect(outcome(label), label).toBe("quiet");
+    for (const label of ["Off", "Delete everything", "Search", "Add"]) expect(outcome(label), label).toBe("skipped");
+    expect(outcome("Save")).toBe("held");
+    expect(pressed).toHaveLength(6);
+  });
+  it("only lists the controls of a site nobody has verified", () => {
+    expect(listed.length).toBe(13);
+    expect(listed.every((c) => c.outcome === "listed" || c.outcome === "skipped")).toBe(true);
+  });
+  it("saves, deletes and signs out of nothing while pressing", () => {
+    expect(site.seen.some((r) => /save|wipe|logout/.test(r.url))).toBe(false);
+  });
   it("does not follow a redirect to a private address", () => {
     expect(pages.get("/private")!.finalUrl).not.toContain("169.254.169.254/latest");
     expect(pages.get("/private")!.outcome).toBe("skipped");
@@ -105,26 +146,27 @@ describe("reproduction tests", () => {
           pagePath: new URL(error.pageUrl).pathname,
           message: error.message,
           slowMs: 6000,
+          ...(error.control ? { control: error.control } : {}),
           ...(error.exchange ? { resourceUrl: error.exchange.url } : {}),
         }),
       ),
     );
     const { stdout } = await run(
       "npx",
-      ["playwright", "test", "-c", join(work, "playwright.config.mjs"), "--trace", "off", "--workers", "3"],
+      ["playwright", "test", "-c", join(work, "playwright.config.mjs"), "--trace", "off", "--workers", "4"],
       { env: { ...process.env, ANNEAL_TESTS: dir, HTTPS_PROXY: "", BASE_URL: site.origin } },
     ).catch((error: { stdout: string }) => error);
     const text = stdout.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "");
     return { text, assertions: text.match(/^ {4}(Error: )?.*expect\(/gm)?.length ?? 0 };
   };
   it("fail while the bug exists and pass once it is fixed", async () => {
-    const errors = [...[...pages.values()].flatMap((p) => p.errors), ...links];
-    expect(errors.length).toBe(6);
+    const errors = [...[...pages.values()].flatMap((p) => p.errors), ...links, ...pressed];
+    expect(errors.length).toBe(12);
     const broken = await verdict(errors);
-    expect(broken.text).toMatch(/6 failed/);
+    expect(broken.text).toMatch(/12 failed/);
     // Each one failed on its own assertion, not because the test could not run.
-    expect(broken.assertions).toBe(6);
+    expect(broken.assertions).toBe(12);
     site.fix();
-    expect((await verdict(errors)).text).toMatch(/6 passed/);
+    expect((await verdict(errors)).text).toMatch(/12 passed/);
   }, 90_000);
 });

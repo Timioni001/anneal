@@ -117,7 +117,13 @@ describe("audits", () => {
 });
 
 /** Writes one finished audit with the given bugs, on the pages it managed to open. */
-async function finishAudit(t: T, siteId: Id<"sites">, bugs: string[], opened: string[]): Promise<Id<"audits">> {
+async function finishAudit(
+  t: T,
+  siteId: Id<"sites">,
+  bugs: string[],
+  opened: string[],
+  pressed?: string[],
+): Promise<Id<"audits">> {
   const auditId = await t.run((ctx) =>
     ctx.db.insert("audits", {
       siteId,
@@ -158,6 +164,15 @@ async function finishAudit(t: T, siteId: Id<"sites">, bugs: string[], opened: st
       problemCount: 0,
     });
   }
+  for (const page of pressed ?? []) {
+    await t.mutation(internal.pipeline.setPressed, {
+      auditId,
+      url: url(page),
+      complete: true,
+      message: null,
+      bad: false,
+    });
+  }
   await t.mutation(internal.pipeline.saveFindings, {
     auditId,
     findings: bugs.map((bug) => ({
@@ -173,6 +188,7 @@ async function finishAudit(t: T, siteId: Id<"sites">, bugs: string[], opened: st
       thirdParty: false,
       evidence: { steps: [], consoleLines: [] },
       reproTest: "",
+      ...(pressed ? { control: "Get started" } : {}),
     })),
   });
   await t.mutation(internal.pipeline.finish, { auditId });
@@ -206,6 +222,59 @@ describe("regressions between audits", () => {
     // The audit in between had no trace of the bug. It still has to be remembered.
     await finishAudit(t, siteId, [], ["a", "b"]);
     expect(await state()).toEqual(["fixed"]);
+  });
+  it("does not call a dead button fixed until it has been pressed again", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    const state = async () => (await t.query(api.audits.getRegressions, { siteId })).map((row) => row.state);
+    await finishAudit(t, siteId, ["a"], ["a"], ["a"]);
+    await finishAudit(t, siteId, [], ["a"]);
+    expect(await state()).toEqual(["open"]);
+    await finishAudit(t, siteId, [], ["a"], ["a"]);
+    expect(await state()).toEqual(["fixed"]);
+  });
+  it("marks a page when one of its buttons is broken, and shows every button", async () => {
+    const t = setup();
+    const auditId = await finishAudit(t, await addSite(t), [], ["a"]);
+    const pageUrl = "https://example.com/a";
+    await t.mutation(internal.pipeline.saveControls, {
+      auditId,
+      controls: [
+        { pageUrl, label: "Menu", outcome: "works" },
+        { pageUrl, label: "Get started", outcome: "dead", note: "Nothing happens" },
+        { pageUrl: "https://example.com/unknown", label: "Lost", outcome: "works" },
+      ],
+    });
+    const controls = await t.query(api.audits.listControls, { auditId });
+    expect(controls.map((c) => [c.label, c.outcome])).toEqual([
+      ["Menu", "works"],
+      ["Get started", "dead"],
+    ]);
+    expect(await t.query(api.audits.listRoutes, { auditId })).toMatchObject([
+      { probeStatus: "problem", problemCount: 1 },
+    ]);
+  });
+  it("adds findings from Heal's copy to the ones it has, without repeats", async () => {
+    const t = setup();
+    const auditId = await finishAudit(t, await addSite(t), ["a"], ["a"]);
+    const finding = (findingKey: string) => ({
+      routeUrl: "https://example.com/a",
+      findingKey,
+      severity: "medium" as const,
+      severityRank: 2,
+      category: "dead_button" as const,
+      summary: findingKey,
+      message: findingKey,
+      path: "/a",
+      occurrences: 1,
+      thirdParty: false,
+      evidence: { steps: [], consoleLines: [] },
+      control: "Go",
+      reproTest: "",
+    });
+    await t.mutation(internal.pipeline.saveFindings, { auditId, findings: [finding("a"), finding("b")] });
+    expect((await t.query(api.audits.getAudit, { auditId }))?.findingCounts).toMatchObject({ high: 1, medium: 1 });
+    expect(await t.mutation(internal.pipeline.chooseFindings, { auditId })).toHaveLength(2);
   });
   it("puts everything in one report", async () => {
     const t = setup();

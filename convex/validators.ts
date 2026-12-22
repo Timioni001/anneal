@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { CONTROL_OUTCOMES } from "../shared/press";
 import {
   AUDIT_MODES,
   AUDIT_STATUSES,
@@ -19,6 +20,7 @@ export const vCategory = oneOf(CATEGORIES);
 export const vHealStatus = oneOf(HEAL_STATUSES);
 export const vLevel = oneOf(STEP_LEVELS);
 export const vProbeStatus = oneOf(PROBE_STATUSES);
+export const vOutcome = oneOf(CONTROL_OUTCOMES);
 export const vRecheck = v.union(v.literal("off"), v.literal("daily"));
 export const vVerification = v.union(
   v.literal("unverified"),
@@ -104,6 +106,14 @@ export const vPublicRoute = v.object({
   problemCount: v.number(),
   loadMs: v.union(v.number(), v.null()),
   skipReason: v.union(v.string(), v.null()),
+});
+
+export const vPublicControl = v.object({
+  _id: v.id("controls"),
+  routeId: v.id("routes"),
+  label: v.string(),
+  outcome: vOutcome,
+  note: v.union(v.string(), v.null()),
 });
 
 export const vPublicStep = v.object({

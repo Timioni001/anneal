@@ -227,7 +227,7 @@ export function SiteSettings({ site }: { site: PublicSite }) {
       </Setting>
       <Setting
         title="Ownership"
-        about="Once you prove the site is yours, Heal may run its repro tests on the live site again. Without it, Heal only tests the local copy."
+        about="Once you prove the site is yours, Anneal presses its buttons and checks each fix against the live site. Whatever a button tries to save is stopped."
       >
         <Ownership site={site} />
       </Setting>

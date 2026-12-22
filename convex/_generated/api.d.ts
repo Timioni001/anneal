@@ -19,6 +19,7 @@ import type * as node_healing from "../node/healing.js";
 import type * as node_llm from "../node/llm.js";
 import type * as node_mapping from "../node/mapping.js";
 import type * as node_net from "../node/net.js";
+import type * as node_pressing from "../node/pressing.js";
 import type * as node_probeRunner from "../node/probeRunner.js";
 import type * as node_probing from "../node/probing.js";
 import type * as node_sandbox from "../node/sandbox.js";
@@ -48,6 +49,7 @@ declare const fullApi: ApiFromModules<{
   "node/llm": typeof node_llm;
   "node/mapping": typeof node_mapping;
   "node/net": typeof node_net;
+  "node/pressing": typeof node_pressing;
   "node/probeRunner": typeof node_probeRunner;
   "node/probing": typeof node_probing;
   "node/sandbox": typeof node_sandbox;

@@ -6,12 +6,21 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, type BrowserContext, type Page } from "playwright";
+import {
+  isConvexHttpRead,
+  isConvexRead,
+  isConvexSocket,
+  isTracker,
+  type ControlResult,
+  type FoundControl,
+} from "../shared/press";
 import { isAllowedByRobots } from "../shared/robots";
 import { isThirdParty, pathOf, resourcePath } from "../shared/site";
 import type { PageResult, RawError } from "../shared/types";
 import { isSameOrigin, looksStateChanging, normalizePageUrl } from "../shared/urlSafety";
 import type { ProbeConfig } from "./config";
 import { startEgressProxy, type EgressProxy } from "./egressProxy";
+import { listControls, Presser, settle, signature } from "./press";
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const ASSETS = new Set(["image", "stylesheet", "script", "font", "media"]);
@@ -26,6 +35,10 @@ const outFile = join(config.outDir, "results.jsonl");
 const emit = (value: unknown): void => appendFileSync(outFile, `${JSON.stringify(value)}\n`);
 const timeLeft = (): number => config.maxMs - (Date.now() - started);
 
+/** Writes stopped so far, on every page. */
+let held = 0;
+/** Pages that opened, in order, and the controls on them. */
+const opened = new Map<string, { listed: FoundControl[]; crashed: boolean }>();
 let lastVisit = 0;
 async function throttle(): Promise<void> {
   const wait = lastVisit + config.intervalMs - Date.now();
@@ -37,12 +50,15 @@ function stackHost(stack: string | undefined): string | undefined {
   return /\bhttps?:\/\/[^\s)]+/.exec(stack ?? "")?.[0];
 }
 
+const isWrite = (method: string, url: string): boolean =>
+  config.readOnly && !READ_METHODS.has(method) && !isConvexHttpRead(method, url);
+
 async function visit(
   context: BrowserContext,
   proxy: EgressProxy,
   url: string,
   index: number,
-): Promise<{ result: PageResult; links: string[] }> {
+): Promise<{ result: PageResult; links: string[]; controls: FoundControl[] }> {
   const page = await context.newPage();
   const path = pathOf(url);
   const errors: RawError[] = [];
@@ -60,10 +76,7 @@ async function visit(
 
   await page.route("**/*", async (route) => {
     const request = route.request();
-    if (config.readOnly && !READ_METHODS.has(request.method())) {
-      blockedWrites++;
-      return route.abort("blockedbyclient");
-    }
+    if (isWrite(request.method(), request.url())) blockedWrites++;
     return route.fallback();
   });
 
@@ -149,21 +162,22 @@ async function visit(
     errors,
   };
   let links: string[] = [];
+  let controls: FoundControl[] = [];
   try {
     const response = await page.goto(url, {
       waitUntil: "load",
       timeout: Math.max(1000, Math.min(30_000, timeLeft())),
     });
-    await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+    await settle(page);
     result.finalUrl = page.url();
     result.title = (await page.title()).slice(0, 300);
     const status = response?.status();
     if (status !== undefined) result.status = status;
     if (!isSameOrigin(result.finalUrl, config.origin)) {
-      return { result: skipped(result, "It redirects to another site"), links };
+      return { controls, result: skipped(result, "It redirects to another site"), links };
     }
     if (status !== undefined && WALL.has(status)) {
-      return { result: skipped(result, `The site answered ${status} to our browser`), links };
+      return { controls, result: skipped(result, `The site answered ${status} to our browser`), links };
     }
     if (status !== undefined && status >= 400) {
       // An error page's own noise is a symptom. Report the status once.
@@ -177,6 +191,7 @@ async function visit(
       });
     } else {
       await inspect(page, add, badUrls, result);
+      controls = await listControls(page);
       links = await page
         .locator("a[href]")
         .evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href).slice(0, 500));
@@ -184,8 +199,8 @@ async function visit(
   } catch (error) {
     const message = (error as Error).message.split("\n")[0]!;
     const code = /net::(ERR_[A-Z_]+)/.exec(message)?.[1];
-    if (refused(url)) return { result: skipped(result, "It points to a private network"), links };
-    if (code === "ERR_ABORTED") return { result: skipped(result, "It is a download"), links };
+    if (refused(url)) return { controls, result: skipped(result, "It points to a private network"), links };
+    if (code === "ERR_ABORTED") return { controls, result: skipped(result, "It is a download"), links };
     errors.length = 0;
     add({
       kind: "document_error",
@@ -210,7 +225,7 @@ async function visit(
     }
     await page.close().catch(() => {});
   }
-  return { result, links };
+  return { result, links, controls };
 }
 
 function skipped(result: PageResult, reason: string): PageResult {
@@ -303,6 +318,67 @@ async function checkLinks(context: BrowserContext, linkedFrom: Map<string, strin
   return checked;
 }
 
+/** Lists every control, and presses them when the owner allowed it. */
+async function pressAll(context: BrowserContext): Promise<void> {
+  const seen = new Set<string>();
+  let index = 0;
+  for (const [url, { listed, crashed }] of opened) {
+    // Menus and footers repeat on every page. Pressing them once is enough.
+    const fresh = listed.filter((control) => !seen.has(signature(control)));
+    const chosen = fresh.slice(0, Math.max(0, Math.min(config.maxControlsPerPage, config.maxControls - seen.size)));
+    for (const control of chosen) seen.add(signature(control));
+    // Only a page whose every control got an answer can later say that a bug is gone.
+    let complete = config.press && chosen.length === fresh.length;
+    const presser = new Presser(
+      {
+        context,
+        origin: config.origin,
+        heldWrites: () => held,
+        allowed: (target) => isAllowedByRobots(config.robots, target),
+        throttle,
+        crashed,
+        shoot: async (page) => {
+          const file = `press-${index++}.jpg`;
+          const shot = await page
+            .screenshot({ path: join(config.outDir, file), type: "jpeg", quality: 72, timeout: 10_000 })
+            .catch(() => null);
+          return shot ? file : undefined;
+        },
+      },
+      url,
+    );
+    for (const control of chosen) {
+      const base: ControlResult = {
+        label: control.label,
+        css: control.css,
+        ...(control.role ? { role: control.role } : {}),
+        pageUrl: url,
+        outcome: "skipped",
+      };
+      const say = (result: Partial<ControlResult>) =>
+        emit({ type: "control", result: { ...base, ...result }, errors: [] });
+      if (control.skip) say({ note: control.skip });
+      else if (!config.press) say({ outcome: "listed" });
+      else if (timeLeft() < Math.min(40_000, config.maxMs / 6)) {
+        complete = false;
+        say({ note: "Time ran out" });
+      } else {
+        try {
+          const pressed = await presser.press(control);
+          if (pressed.result.outcome === "skipped") complete = false;
+          emit({ type: "control", ...pressed });
+        } catch {
+          complete = false;
+          say({ note: "The page did not open again" });
+          await presser.close();
+        }
+      }
+    }
+    await presser.close();
+    if (config.press) emit({ type: "pressed", url, complete });
+  }
+}
+
 async function main(): Promise<void> {
   mkdirSync(config.outDir, { recursive: true });
   writeFileSync(outFile, "");
@@ -316,10 +392,27 @@ async function main(): Promise<void> {
       viewport: { width: 1280, height: 800 },
       serviceWorkers: "block",
       acceptDownloads: false,
+      permissions: ["clipboard-read", "clipboard-write"],
       userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36 AnnealBot/1.0`,
     });
-    // Live sockets can change state too. Watch mode lets the page think it connected.
-    if (config.readOnly) await context.routeWebSocket(/.*/, () => {});
+    if (config.readOnly) {
+      await context.route("**/*", (route) => {
+        const request = route.request();
+        if (!isWrite(request.method(), request.url())) return route.fallback();
+        if (!isTracker(request.url())) held++;
+        return route.abort("blockedbyclient");
+      });
+      // Sockets can write too. Convex says which messages are reads, so those go through and the app
+      // gets its data. Any other socket only gets to think it connected.
+      await context.routeWebSocket(/.*/, (socket) => {
+        if (!isConvexSocket(socket.url())) return void socket.onMessage(() => void held++);
+        const server = socket.connectToServer();
+        socket.onMessage((message) => {
+          if (isConvexRead(message)) server.send(message);
+          else held++;
+        });
+      });
+    }
     const visited = new Set(config.urls);
     const linkedFrom = new Map<string, string>();
     for (const [index, url] of config.urls.entries()) {
@@ -337,14 +430,20 @@ async function main(): Promise<void> {
         continue;
       }
       await throttle();
-      const { result, links } = await visit(context, proxy, url, index);
+      const { result, links, controls } = await visit(context, proxy, url, index);
       emit({ type: "page", result });
+      if (result.outcome !== "skipped" && !result.errors.some((e) => e.kind === "document_error"))
+        opened.set(url, {
+          listed: controls,
+          crashed: result.errors.some((e) => e.kind === "uncaught" && !e.thirdParty),
+        });
       for (const link of links) {
         const clean = normalizePageUrl(link);
         if (!clean || !isSameOrigin(clean, config.origin) || visited.has(clean)) continue;
         if (!linkedFrom.has(clean)) linkedFrom.set(clean, url);
       }
     }
+    await pressAll(context);
     const linksChecked = await checkLinks(context, linkedFrom);
     emit({ type: "done", linksChecked, refusedHosts: [...proxy.refused] });
   } finally {

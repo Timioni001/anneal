@@ -12,6 +12,7 @@ import {
   vEvidence,
   vHealStatus,
   vLevel,
+  vOutcome,
   vProbeStatus,
   vRouteSource,
   vSeverity,
@@ -28,7 +29,9 @@ export const runAudit = workflow
     await step.runAction(internal.node.probing.run, { auditId });
     await step.runAction(internal.node.grouping.run, { auditId });
     if (heal) {
-      const findingIds = await step.runAction(internal.node.healing.prepare, { auditId });
+      const ready = await step.runAction(internal.node.healing.prepare, { auditId });
+      if (ready) await step.runAction(internal.node.healing.pressCopy, { auditId });
+      const findingIds = ready ? await step.runMutation(internal.pipeline.chooseFindings, { auditId }) : [];
       for (const findingId of findingIds) {
         await step.runAction(internal.node.healing.healFinding, { auditId, findingId });
       }
@@ -219,6 +222,98 @@ export const savePage = internalMutation({
   },
 });
 
+export const saveControls = internalMutation({
+  args: {
+    auditId: v.id("audits"),
+    controls: v.array(
+      v.object({ pageUrl: v.string(), label: v.string(), outcome: vOutcome, note: v.optional(v.string()) }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { auditId, controls }) => {
+    for (const { pageUrl, ...control } of controls) {
+      const route = await ctx.db
+        .query("routes")
+        .withIndex("by_audit_url", (q) => q.eq("auditId", auditId).eq("url", pageUrl))
+        .first();
+      if (!route) continue;
+      await ctx.db.insert("controls", { ...control, auditId, routeId: route._id });
+      if (control.outcome === "dead" || control.outcome === "breaks") {
+        await ctx.db.patch("routes", route._id, { probeStatus: "problem", problemCount: route.problemCount + 1 });
+      }
+    }
+    return null;
+  },
+});
+
+/** The copy's buttons get an answer, so the ones that were only listed make way for them. */
+export const clearControls = internalMutation({
+  args: { auditId: v.id("audits") },
+  returns: v.null(),
+  handler: async (ctx, { auditId }) => {
+    const rows = await ctx.db
+      .query("controls")
+      .withIndex("by_audit", (q) => q.eq("auditId", auditId))
+      .take(LIMITS.maxControls);
+    for (const row of rows) await ctx.db.delete("controls", row._id);
+    return null;
+  },
+});
+
+export const setPressed = internalMutation({
+  args: {
+    auditId: v.id("audits"),
+    url: v.string(),
+    complete: v.boolean(),
+    message: v.union(v.string(), v.null()),
+    bad: v.boolean(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { auditId, url, complete, message, bad }) => {
+    const route = await ctx.db
+      .query("routes")
+      .withIndex("by_audit_url", (q) => q.eq("auditId", auditId).eq("url", url))
+      .first();
+    const audit = await ctx.db.get("audits", auditId);
+    if (!route || !audit) return null;
+    await ctx.db.patch("routes", route._id, { pressed: complete });
+    if (message) await logStep(ctx, auditId, audit.status, message, bad ? "warn" : "info");
+    return null;
+  },
+});
+
+/** The worst findings get a repair attempt. The rest say why they do not. */
+export const chooseFindings = internalMutation({
+  args: { auditId: v.id("audits") },
+  returns: v.array(v.id("findings")),
+  handler: async (ctx, { auditId }) => {
+    const all = await ctx.db
+      .query("findings")
+      .withIndex("by_audit", (q) => q.eq("auditId", auditId))
+      .take(LIMITS.maxFindings);
+    const own = all.filter((finding) => !finding.thirdParty);
+    const chosen = own.slice(0, LIMITS.maxHealFindings);
+    for (const finding of all) {
+      if (chosen.includes(finding)) continue;
+      await ctx.db.patch("findings", finding._id, {
+        healStatus: "pending",
+        healNote: finding.thirdParty
+          ? "This comes from another company's server, so a patch to your repo cannot fix it."
+          : `Anneal works on the ${LIMITS.maxHealFindings} worst findings per audit. Fix those and run Heal again.`,
+      });
+    }
+    await logStep(
+      ctx,
+      auditId,
+      "healing",
+      chosen.length === 0
+        ? "Nothing in your code needs a fix"
+        : `Trying to fix ${chosen.length} ${chosen.length === 1 ? "finding" : "findings"} in the copy of the repo`,
+    );
+    return chosen.map((finding) => finding._id);
+  },
+});
+
 export const saveRaw = internalMutation({
   args: { auditId: v.id("audits"), rawStorageId: v.id("_storage") },
   returns: v.null(),
@@ -244,6 +339,8 @@ export const saveFindings = internalMutation({
         occurrences: v.number(),
         thirdParty: v.boolean(),
         evidence: vEvidence,
+        control: v.optional(v.string()),
+        screenshotStorageId: v.optional(v.id("_storage")),
         reproTest: v.string(),
         sentryIssueId: v.optional(v.string()),
         sentryPermalink: v.optional(v.string()),
@@ -256,21 +353,27 @@ export const saveFindings = internalMutation({
   handler: async (ctx, { auditId, findings }) => {
     const audit = await ctx.db.get("audits", auditId);
     if (!audit) return null;
-    const findingCounts = { critical: 0, high: 0, medium: 0, low: 0 };
+    const findingCounts = { ...audit.findingCounts };
+    const known = await ctx.db
+      .query("findings")
+      .withIndex("by_audit", (q) => q.eq("auditId", auditId))
+      .take(LIMITS.maxFindings);
+    const keys = new Set(known.map((finding) => finding.findingKey));
     for (const { routeUrl, ...finding } of findings) {
       const route = await ctx.db
         .query("routes")
         .withIndex("by_audit_url", (q) => q.eq("auditId", auditId).eq("url", routeUrl))
         .first();
-      if (!route) continue;
+      if (!route || keys.has(finding.findingKey)) continue;
       findingCounts[finding.severity]++;
+      const screenshotStorageId = finding.screenshotStorageId ?? route.screenshotStorageId;
       await ctx.db.insert("findings", {
         ...finding,
         auditId,
         siteId: audit.siteId,
         routeId: route._id,
         pageUrl: routeUrl,
-        ...(route.screenshotStorageId ? { screenshotStorageId: route.screenshotStorageId } : {}),
+        ...(screenshotStorageId ? { screenshotStorageId } : {}),
         verified: false,
         attempts: 0,
         ...(audit.mode === "heal" ? { healStatus: "pending" as const } : {}),
@@ -381,16 +484,23 @@ export const finish = internalMutation({
         .unique();
       if (row) rows.set(findingKey, row);
     }
+    // A bug behind a button is gone only if the button was pressed again.
+    const place = (pageUrl: string, needsPress: boolean) => (needsPress ? `${pageUrl}#pressed` : pageUrl);
     const isFixed = (row: Doc<"regressions">) =>
       row.fixedInAuditId !== undefined && row.reappearedInAuditId === undefined;
     const diff = diffRegressions({
       previous: [...rows.values()]
         .filter((row) => !isFixed(row))
-        .map((row) => ({ findingKey: row.findingKey, sourcePath: row.pageUrl })),
-      current: findings.map((finding) => ({ findingKey: finding.findingKey, sourcePath: finding.pageUrl })),
+        .map((row) => ({ findingKey: row.findingKey, sourcePath: place(row.pageUrl, row.needsPress ?? false) })),
+      current: findings.map((finding) => ({
+        findingKey: finding.findingKey,
+        sourcePath: place(finding.pageUrl, finding.control !== undefined),
+      })),
       known: [...rows.values()].map((row) => ({ findingKey: row.findingKey, fixed: isFixed(row) })),
       probedPaths: new Set(
-        routes.filter((r) => r.probeStatus === "ok" || r.probeStatus === "problem").map((r) => r.url),
+        routes
+          .filter((r) => r.probeStatus === "ok" || r.probeStatus === "problem")
+          .flatMap((r) => (r.pressed ? [r.url, place(r.url, true)] : [r.url])),
       ),
     });
     const byKey = new Map(findings.map((finding) => [finding.findingKey, finding]));
@@ -404,6 +514,7 @@ export const finish = internalMutation({
         category: finding.category,
         path: finding.path,
         pageUrl: finding.pageUrl,
+        ...(finding.control !== undefined ? { needsPress: true } : {}),
         firstSeenAuditId: auditId,
         updatedAt: now,
       });

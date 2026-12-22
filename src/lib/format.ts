@@ -1,3 +1,4 @@
+import type { ControlOutcome } from "@shared/press";
 import type { AuditStatus, Category, HealStatus, Severity } from "@shared/types";
 
 export const hostOf = (url: string): string => new URL(url).host.replace(/^www\./, "");
@@ -38,6 +39,16 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   slow: "Slow page",
   mixed_content: "Insecure content",
   api_error: "API error",
+  dead_button: "Dead button",
+};
+export const OUTCOME_LABEL: Record<ControlOutcome, string> = {
+  dead: "Does nothing",
+  breaks: "Breaks",
+  works: "Works",
+  held: "Works, tries to save",
+  quiet: "No visible answer",
+  skipped: "Skipped",
+  listed: "Not pressed",
 };
 export const HEAL_LABEL: Record<HealStatus, string> = {
   pending: "Not attempted",

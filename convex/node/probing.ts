@@ -6,6 +6,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalAction } from "../_generated/server";
 import { runPhase } from "./errors";
+import { pressEvents } from "./pressing";
 import { runProbe } from "./probeRunner";
 import { closeSandbox, openSandbox } from "./sandbox";
 
@@ -22,7 +23,7 @@ export const run = internalAction({
   returns: v.null(),
   handler: async (ctx, { auditId }) =>
     runPhase(ctx, auditId, "probing", "The browser sandbox stopped working. Start the audit again.", async () => {
-      const { audit } = await ctx.runQuery(internal.pipeline.load, { auditId });
+      const { audit, site } = await ctx.runQuery(internal.pipeline.load, { auditId });
       const routes = await ctx.runQuery(internal.pipeline.loadRoutes, { auditId });
       const log = (message: string, level: "info" | "warn" = "info") =>
         ctx.runMutation(internal.pipeline.log, { auditId, message, level });
@@ -34,7 +35,7 @@ export const run = internalAction({
       const sandbox = await openSandbox(ctx, auditId, "probe");
       try {
         await log(
-          `Opening ${routes.length} ${routes.length === 1 ? "page" : "pages"} in Chromium, one a second, read-only`,
+          `Opening ${routes.length} ${routes.length === 1 ? "page" : "pages"} in Chromium, one a second${site.ownerVerified ? ", then pressing every button. Nothing it tries to save gets through" : ", read-only"}`,
         );
         const output = await runProbe(
           sandbox,
@@ -43,33 +44,37 @@ export const run = internalAction({
             origin: audit.origin,
             urls: routes.map((route) => route.url),
             readOnly: true,
+            press: site.ownerVerified,
             allowHosts: [],
             robots: parseRobots(audit.robotsTxt ?? ""),
             maxMs: LIMITS.probePhaseMs,
             maxLinkChecks: LIMITS.maxLinkChecks,
           },
-          async (page, outDir) => {
-            let screenshotStorageId: Id<"_storage"> | undefined;
-            if (page.screenshot) {
-              const image = await sandbox.fs.downloadFile(`${outDir}/${page.screenshot}`).catch(() => null);
-              if (image)
-                screenshotStorageId = await ctx.storage.store(
-                  new Blob([new Uint8Array(image)], { type: "image/jpeg" }),
-                );
-            }
-            await ctx.runMutation(internal.pipeline.savePage, {
-              auditId,
-              url: page.url,
-              outcome: page.outcome,
-              message: describePage(page),
-              level: page.outcome === "ok" ? "info" : "warn",
-              problemCount: page.errors.length,
-              ...(page.status !== undefined ? { statusCode: page.status } : {}),
-              ...(page.title ? { title: page.title } : {}),
-              ...(page.loadMs !== undefined ? { loadMs: page.loadMs } : {}),
-              ...(page.skipReason ? { skipReason: page.skipReason } : {}),
-              ...(screenshotStorageId ? { screenshotStorageId } : {}),
-            });
+          {
+            ...pressEvents(ctx, auditId, sandbox),
+            onPage: async (page, outDir) => {
+              let screenshotStorageId: Id<"_storage"> | undefined;
+              if (page.screenshot) {
+                const image = await sandbox.fs.downloadFile(`${outDir}/${page.screenshot}`).catch(() => null);
+                if (image)
+                  screenshotStorageId = await ctx.storage.store(
+                    new Blob([new Uint8Array(image)], { type: "image/jpeg" }),
+                  );
+              }
+              await ctx.runMutation(internal.pipeline.savePage, {
+                auditId,
+                url: page.url,
+                outcome: page.outcome,
+                message: describePage(page),
+                level: page.outcome === "ok" ? "info" : "warn",
+                problemCount: page.errors.length,
+                ...(page.status !== undefined ? { statusCode: page.status } : {}),
+                ...(page.title ? { title: page.title } : {}),
+                ...(page.loadMs !== undefined ? { loadMs: page.loadMs } : {}),
+                ...(page.skipReason ? { skipReason: page.skipReason } : {}),
+                ...(screenshotStorageId ? { screenshotStorageId } : {}),
+              });
+            },
           },
         );
         if (output.linksChecked > 0) {
@@ -81,6 +86,10 @@ export const run = internalAction({
         if (output.timedOut) await log("The 10-minute limit was reached, so some pages were not opened", "warn");
         const blocked = output.pages.reduce((sum, page) => sum + page.blockedWrites, 0);
         if (blocked > 0) await log(`Stopped ${blocked} requests that could have changed something on the site`);
+        if (!site.ownerVerified && output.controls > 0)
+          await log(
+            `Found ${output.controls} buttons and did not press them. Anneal does that once you verify that the site is yours`,
+          );
         const raw = await ctx.storage.store(new Blob([JSON.stringify(output)], { type: "application/json" }));
         await ctx.runMutation(internal.pipeline.saveRaw, { auditId, rawStorageId: raw });
       } finally {

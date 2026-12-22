@@ -14,6 +14,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, type ActionCtx } from "../_generated/server";
 import { AuditError, captureBackendError } from "./errors";
 import { FixConversation, type Fix } from "./llm";
+import { groupAndSave } from "./grouping";
+import { pressEvents } from "./pressing";
 import { runProbe } from "./probeRunner";
 import { daytonaClient, exec, execLong, HOME, openSandbox, RUN, shellQuote } from "./sandbox";
 
@@ -72,50 +74,33 @@ async function runTest(
   return { verdict: readVerdict(result.exitCode, result.output), output: tail(result.output) };
 }
 
+/** Clones and starts the repo. Returns whether there is a running copy to work on. */
 export const prepare = internalAction({
   args: { auditId: v.id("audits") },
-  returns: v.array(v.id("findings")),
-  handler: async (ctx, { auditId }): Promise<Id<"findings">[]> => {
+  returns: v.boolean(),
+  handler: async (ctx, { auditId }): Promise<boolean> => {
     const { audit, site } = await ctx.runQuery(internal.pipeline.load, { auditId });
     const all = await ctx.runQuery(internal.pipeline.loadFindings, { auditId });
     const log = (message: string, level: StepLevel = "info") =>
       ctx.runMutation(internal.pipeline.log, { auditId, message, level });
-    const note = (findingId: Id<"findings">, healStatus: HealStatus, healNote: string) =>
-      ctx.runMutation(internal.pipeline.saveHeal, { findingId, healStatus, healNote });
 
     const own = all.filter((finding) => !finding.thirdParty);
     const chosen = own.slice(0, LIMITS.maxHealFindings);
-    for (const finding of all) {
-      if (finding.thirdParty)
-        await note(
-          finding._id,
-          "pending",
-          "This comes from another company's server, so a patch to your repo cannot fix it.",
-        );
-    }
-    for (const finding of own.slice(LIMITS.maxHealFindings)) {
-      await note(
-        finding._id,
-        "pending",
-        `Anneal works on the ${LIMITS.maxHealFindings} worst findings per audit. Fix those and run Heal again.`,
-      );
-    }
+    // The live buttons were pressed if the owner allowed it. If not, the copy's buttons still can be.
+    const needed = own.length > 0 || !site.ownerVerified;
     await ctx.runMutation(internal.pipeline.setStatus, {
       auditId,
       status: "healing",
-      message:
-        chosen.length === 0
-          ? "Nothing in your code needs a fix"
-          : `Trying to fix ${chosen.length} ${chosen.length === 1 ? "finding" : "findings"} in a copy of the repo`,
+      message: needed ? "Making a copy of the repo in a new sandbox" : "Nothing in your code needs a fix",
     });
-    if (chosen.length === 0) return [];
+    if (!needed) return false;
 
     try {
       if (!audit.repoUrl) throw new AuditError("This site has no repo. Add a public GitHub repo to use Heal.");
       const sandbox = await openSandbox(ctx, auditId, "heal");
       const deadline = Date.now() + LIMITS.healPhaseMs;
 
-      if (site.ownerVerified) {
+      if (site.ownerVerified && chosen.length > 0) {
         // Beyond the Watch probes, the live site is only opened again when its owner has proved control.
         let live = 0;
         for (const finding of chosen) {
@@ -179,16 +164,91 @@ export const prepare = internalAction({
         auditId,
         heal: { sandboxId: sandbox.id, baseUrl, start, test, baseline, deadline },
       });
-      return chosen.map((finding) => finding._id);
+      return true;
     } catch (error) {
       // The Watch results are still good, so the audit goes on and says why Heal stopped.
       const known = error instanceof AuditError;
       if (!known) await captureBackendError(error, "healing", auditId);
       const reason = known ? error.message : "The repair sandbox stopped working. Start the audit again.";
       await log(reason, "error");
-      for (const finding of chosen) await note(finding._id, "failed", reason);
-      return [];
+      for (const { _id: findingId } of chosen)
+        await ctx.runMutation(internal.pipeline.saveHeal, { findingId, healStatus: "failed", healNote: reason });
+      return false;
     }
+  },
+});
+
+/**
+ * Presses every button in the sandbox copy when the live site is not verified.
+ * Only pages that open there without a problem count: a copy without its settings breaks in ways the site does not.
+ */
+export const pressCopy = internalAction({
+  args: { auditId: v.id("audits") },
+  returns: v.null(),
+  handler: async (ctx, { auditId }) => {
+    const { audit, site } = await ctx.runQuery(internal.pipeline.load, { auditId });
+    if (site.ownerVerified || !audit.heal) return null;
+    const { baseUrl, sandboxId } = audit.heal;
+    const log = (message: string, level: StepLevel = "info") =>
+      ctx.runMutation(internal.pipeline.log, { auditId, message, level });
+    try {
+      const routes = await ctx.runQuery(internal.pipeline.loadRoutes, { auditId });
+      const local = new Map(
+        routes
+          .filter((route) => route.probeStatus === "ok" || route.probeStatus === "problem")
+          .slice(0, LIMITS.maxCopyPages)
+          .map((route) => [new URL(pathOf(route.url), baseUrl).href, route.url]),
+      );
+      if (local.size === 0) return null;
+      await log("Pressing every button in the copy of the repo");
+      const sandbox = await daytonaClient().get(sandboxId);
+      const toLive = (url: string) => local.get(url) ?? url;
+      const healthy = new Set<string>();
+      const events = pressEvents(ctx, auditId, sandbox, toLive);
+      let cleared = false;
+      const output = await runProbe(
+        sandbox,
+        "copy",
+        {
+          origin: new URL(baseUrl).origin,
+          urls: [...local.keys()],
+          readOnly: true,
+          press: true,
+          allowHosts: [new URL(baseUrl).host],
+          robots: { rules: [] },
+          maxMs: LIMITS.pressCopyMs,
+          maxLinkChecks: 0,
+        },
+        {
+          onPage: async (page) => void (page.outcome === "ok" && healthy.add(page.url)),
+          onControls: async (all) => {
+            const controls = all.filter((control) => healthy.has(control.pageUrl));
+            if (controls.length === 0) return;
+            if (!cleared) await ctx.runMutation(internal.pipeline.clearControls, { auditId });
+            cleared = true;
+            await events.onControls(controls);
+          },
+          onBroken: async (errors, screenshot, outDir) =>
+            healthy.has(errors[0]!.pageUrl) ? events.onBroken(errors, screenshot, outDir) : [],
+          onPressed: async (url, complete) => void (healthy.has(url) && (await events.onPressed(url, complete))),
+        },
+      );
+      const errors = output.pressed
+        // A failed request says more about the copy's missing settings than about the code.
+        .filter((error) => error.kind === "dead_control" || error.kind === "uncaught")
+        .map((error) => ({
+          ...error,
+          pageUrl: toLive(error.pageUrl),
+          path: pathOf(toLive(error.pageUrl)),
+          onCopy: true,
+        }));
+      if (errors.length > 0) await groupAndSave(ctx, audit, errors, []);
+    } catch (error) {
+      // The findings from the live site still get their repair attempt.
+      await captureBackendError(error, "healing", auditId);
+      await log("The buttons in the copy could not all be pressed", "warn");
+    }
+    return null;
   },
 });
 
@@ -252,20 +312,16 @@ async function gatherContext(sandbox: Sandbox, finding: Doc<"findings">, stack: 
 async function localStack(sandbox: Sandbox, finding: Doc<"findings">, baseUrl: string): Promise<string | undefined> {
   if (finding.category !== "crash") return undefined;
   const url = new URL(pathOf(finding.pageUrl), baseUrl);
-  const probe = await runProbe(
-    sandbox,
-    `local-${finding._id}`,
-    {
-      origin: url.origin,
-      urls: [url.href],
-      readOnly: false,
-      allowHosts: [url.host],
-      robots: { rules: [] },
-      maxMs: 45_000,
-      maxLinkChecks: 0,
-    },
-    async () => {},
-  ).catch(() => null);
+  const probe = await runProbe(sandbox, `local-${finding._id}`, {
+    origin: url.origin,
+    urls: [url.href],
+    readOnly: false,
+    press: false,
+    allowHosts: [url.host],
+    robots: { rules: [] },
+    maxMs: 45_000,
+    maxLinkChecks: 0,
+  }).catch(() => null);
   const same = probe?.pages
     .flatMap((page) => page.errors)
     .find(
@@ -351,7 +407,7 @@ async function heal(ctx: ActionCtx, auditId: Id<"audits">, findingId: Id<"findin
   const LATE = "The 20-minute limit for Heal was reached.";
   if (outOfTime()) {
     await save("failed", LATE);
-    return void (await log(`Skipped "${finding.summary}". ${LATE}`, "warn"));
+    return void (await log(`Skipped “${finding.summary}”. ${LATE}`, "warn"));
   }
 
   const sandbox = await daytonaClient().get(target.sandboxId);
@@ -360,7 +416,7 @@ async function heal(ctx: ActionCtx, auditId: Id<"audits">, findingId: Id<"findin
   const baseUrl = await startApp(sandbox, target.start, 3 * 60_000);
   if (!baseUrl) {
     await save("failed", "The app stopped and did not start again.");
-    return void (await log(`The app did not start again, so "${finding.summary}" was skipped`, "error"));
+    return void (await log(`The app did not start again, so “${finding.summary}” was skipped`, "error"));
   }
   const current: Heal = { ...target, baseUrl };
 
@@ -371,14 +427,14 @@ async function heal(ctx: ActionCtx, auditId: Id<"audits">, findingId: Id<"findin
       "not_reproduced",
       "The repro test passes on the local copy. The live site may run an older version, or the bug depends on production data or settings.",
     );
-    return void (await log(`Could not reproduce "${finding.summary}" locally`, "warn"));
+    return void (await log(`Could not reproduce “${finding.summary}” locally`, "warn"));
   }
   if (repro.verdict === "error") {
     await save("failed", "The repro test could not run against the local copy.");
-    return void (await log(`The repro test for "${finding.summary}" could not run`, "error"));
+    return void (await log(`The repro test for “${finding.summary}” could not run`, "error"));
   }
   await save("reproduced", "The bug happens in the local copy too.");
-  await log(`Reproduced "${finding.summary}" in the local copy`);
+  await log(`Reproduced “${finding.summary}” in the local copy`);
 
   const stack = (await localStack(sandbox, finding, baseUrl)) ?? finding.stackTrace;
   const context = await gatherContext(sandbox, finding, stack);
@@ -407,7 +463,7 @@ async function heal(ctx: ActionCtx, auditId: Id<"audits">, findingId: Id<"findin
     attempts++;
     await log(
       attempts === 1
-        ? `Writing a patch for "${finding.summary}"`
+        ? `Writing a patch for “${finding.summary}”`
         : `Writing patch ${attempts} of ${LIMITS.maxPatchAttempts}`,
     );
     const answer = await conversation.ask(prompt, Math.max(30_000, Math.min(6 * 60_000, target.deadline - Date.now())));
@@ -424,7 +480,7 @@ async function heal(ctx: ActionCtx, auditId: Id<"audits">, findingId: Id<"findin
     if (attempt.status !== "failed") {
       await store(ctx, findingId, attempt.status, attempt, fix, attempts);
       await log(
-        attempt.status === "verified" ? `Verified the fix for "${finding.summary}"` : attempt.problem,
+        attempt.status === "verified" ? `Verified the fix for “${finding.summary}”` : attempt.problem,
         attempt.status === "verified" ? "info" : "warn",
       );
       await reset();
@@ -451,7 +507,7 @@ async function heal(ctx: ActionCtx, auditId: Id<"audits">, findingId: Id<"findin
       attempts,
     );
   } else await save("failed", note, attempts);
-  await log(`Gave up on "${finding.summary}". ${reason}`, "warn");
+  await log(`Gave up on “${finding.summary}”. ${reason}`, "warn");
 }
 
 async function store(

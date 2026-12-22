@@ -40,7 +40,7 @@ async function findPaths(page: Page): Promise<Paths> {
     .click();
   await expect(page.getByRole("heading", { name: "Audits" })).toBeVisible();
   const site = new URL(page.url()).pathname;
-  await page.getByRole("link", { name: /Heal/ }).last().click();
+  await page.getByRole("link", { name: /Heal/ }).first().click();
   await expect(page.getByRole("tab", { name: /Findings/ })).toBeVisible();
   const audit = new URL(page.url()).pathname;
   await page.getByRole("link", { name: /TypeError/ }).click();
@@ -64,6 +64,7 @@ for (const size of SIZES) {
       `${site}?tab=bugs`,
       `${site}?tab=settings`,
       audit,
+      `${audit}?tab=buttons`,
       `${audit}?tab=pages`,
       `${audit}?tab=activity`,
       finding,
@@ -112,6 +113,7 @@ for (const theme of ["light", "dark"]) {
       `${site}?tab=bugs`,
       `${site}?tab=settings`,
       audit,
+      `${audit}?tab=buttons`,
       `${audit}?tab=pages`,
       `${audit}?tab=activity`,
       finding,
@@ -154,9 +156,9 @@ test("shows a verified fix with its patch, and moves between findings", async ({
   await page.getByRole("button", { name: "Download patch" }).click();
   expect((await downloading).suggestedFilename()).toMatch(/\.patch$/);
   await page.getByRole("link", { name: "Next" }).click();
-  await expect(page.getByText("2 of 4")).toBeVisible();
+  await expect(page.getByText("2 of 5")).toBeVisible();
   await page.goBack();
-  await expect(page.getByText("1 of 4")).toBeVisible();
+  await expect(page.getByText("1 of 5")).toBeVisible();
 });
 
 test("keeps the chosen tab in the address, by keyboard too", async ({ page }) => {
@@ -164,9 +166,27 @@ test("keeps the chosen tab in the address, by keyboard too", async ({ page }) =>
   await page.goto(audit);
   await page.getByRole("tab", { name: /Findings/ }).focus();
   await page.keyboard.press("ArrowRight");
+  await expect(page).toHaveURL(/tab=buttons/);
+  await page.keyboard.press("ArrowRight");
   await expect(page).toHaveURL(/tab=pages/);
   await page.reload();
   await expect(page.getByRole("tab", { name: /Pages/ })).toHaveAttribute("aria-selected", "true");
+});
+
+test("lists what every button did, the broken ones first", async ({ page }) => {
+  const { audit, site } = await findPaths(page);
+  await page.goto(`${audit}?tab=buttons`);
+  const rows = page.getByRole("tabpanel").getByRole("listitem");
+  await expect(rows.first()).toContainText("Get started");
+  await expect(rows.first()).toContainText("Does nothing");
+  await expect(page.getByText("Pressed 4 buttons: 1 does nothing, 0 break.")).toBeVisible();
+  // The Watch audit ran on a site nobody verified.
+  await page.goto(site);
+  await page.getByRole("link", { name: /Watch/ }).first().click();
+  await page.getByRole("tab", { name: /Buttons/ }).click();
+  await expect(page.getByText("Anneal found 2 buttons and pressed none.")).toBeVisible();
+  await page.getByRole("link", { name: "Verify this site" }).click();
+  await expect(page.getByRole("heading", { name: "Ownership" })).toBeVisible();
 });
 
 test("opens a site from the command palette", async ({ page }) => {

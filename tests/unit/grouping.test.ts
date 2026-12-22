@@ -22,6 +22,29 @@ const asset = (pageUrl: string): RawError =>
     exchange: { method: "GET", url: "https://e.com/logo.png", status: 404 },
   });
 
+describe("problems behind a button", () => {
+  const control = { label: "Get started", css: "button", role: "button", nth: 0 };
+  it("names the button in the summary and the steps", () => {
+    const crash = error({ control });
+    expect(summarize(crash)).toBe('Pressing "Get started": TypeError: x is undefined');
+    expect(stepsFor(crash, undefined)).toContain('Press "Get started"');
+    const dead = error({
+      kind: "dead_control",
+      category: "dead_button",
+      message: '"Get started" does nothing when pressed',
+      control,
+    });
+    expect(summarize(dead)).toBe('"Get started" does nothing when pressed');
+    expect(stepsFor(dead, undefined).at(-1)).toBe("Nothing happens");
+  });
+  it("says when it was seen in the copy of the repo", () => {
+    expect(stepsFor(error({ control, onCopy: true }), undefined).slice(0, 2)).toEqual([
+      "Start the repo on your machine",
+      "Open /a",
+    ]);
+  });
+});
+
 describe("grouping", () => {
   it("makes one group of the same broken file on many pages", () => {
     const groups = groupErrors([asset("https://e.com/a"), asset("https://e.com/b")], new Set());

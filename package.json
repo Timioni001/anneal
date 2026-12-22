@@ -2,7 +2,7 @@
   "name": "anneal",
   "private": true,
   "version": "0.1.0",
-  "description": "Finds where a web app breaks under real use, proves it, and ships a tested fix.",
+  "description": "Presses every button of a web app, proves what breaks, and hands over a tested fix.",
   "type": "module",
   "scripts": {
     "dev": "vite",

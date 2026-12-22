@@ -4,25 +4,25 @@ import { Link } from "wouter";
 import { api } from "@convex/_generated/api";
 import { AuditForm } from "@/components/audit-form";
 import { IconTile } from "@/components/category-icon";
-import { DotGrid, type Dot } from "@/components/dot-grid";
 import { HeatPanel } from "@/components/heat-panel";
 import { SiteCard } from "@/components/site-card";
 import { Card, SeverityTag } from "@/components/ui";
 import { clientId } from "@/lib/client";
+import { OUTCOME_LABEL } from "@/lib/format";
 import { useTitle } from "@/lib/use-title";
 
-const EXAMPLE_DOTS: Dot[] = Array.from({ length: 36 }, (_, i) => ({
-  id: String(i),
-  path: `/page-${i + 1}`,
-  status: [7, 19, 20].includes(i) ? "problem" : i > 30 ? "pending" : "ok",
-  problems: 0,
-}));
+const EXAMPLE_BUTTONS = [
+  ["Open menu", "works"],
+  ["Save draft", "held"],
+  ["Upgrade", "dead"],
+  ["Export", "breaks"],
+] as const;
 
 const PROMISES = [
   {
     icon: MousePointerClick,
-    title: "Looks, never touches",
-    text: "Watch only loads pages. It submits no forms and blocks any request that could change data.",
+    title: "Presses, never saves",
+    text: "Anneal presses buttons only on a site you proved is yours, or on its own copy of your repo. It submits no forms and stops every request that would save or send.",
   },
   {
     icon: Hourglass,
@@ -74,12 +74,12 @@ export default function Home() {
         >
           <div className="max-w-3xl px-2 sm:px-0">
             <h1 className="text-hero">
-              <span className="block">Paste your URL.</span> <span className="block">Watch it crack.</span>{" "}
-              <span className="block">Ship the proven fix.</span>
+              <span className="block">Your AI says it’s done.</span>{" "}
+              <span className="block">Anneal presses every button to check.</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg text-night-muted">
-              Anneal finds where your web app breaks under real use, proves it, and ships a fix that has been tested
-              before you see it.
+              Anneal uses your web app the way a visitor would, finds what breaks and what does nothing, and hands you a
+              fix it has already tested.
             </p>
           </div>
           <AuditForm />
@@ -97,14 +97,22 @@ export default function Home() {
           <li>
             <Card className="flex h-full flex-col gap-6">
               <div>
-                <h3 className="text-heading">It opens every page</h3>
+                <h3 className="text-heading">It presses every button</h3>
                 <p className="mt-2 text-ink-2">
-                  A real browser visits your site and records each crash, failed request and dead link.
+                  A real browser opens your pages and presses what a visitor could. A button that does nothing throws no
+                  error, so you would hear about it from a visitor. This finds it first.
                 </p>
               </div>
-              <div className="mt-auto rounded-md bg-bg p-4">
-                <DotGrid dots={EXAMPLE_DOTS} />
-              </div>
+              <ul className="mt-auto divide-y divide-line rounded-md bg-bg px-4 py-1">
+                {EXAMPLE_BUTTONS.map(([label, outcome]) => (
+                  <li key={label} className="flex justify-between gap-4 py-2.5 text-[0.9375rem]">
+                    <span className="font-medium">{label}</span>
+                    <span className={outcome === "works" || outcome === "held" ? "text-steel" : "text-high"}>
+                      {OUTCOME_LABEL[outcome]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </Card>
           </li>
           <li>
@@ -116,12 +124,12 @@ export default function Home() {
                 </p>
               </div>
               <div className="mt-auto space-y-3 rounded-md bg-bg p-4">
-                <SeverityTag severity="critical" />
-                <p className="font-medium">TypeError: cart.total is undefined</p>
+                <SeverityTag severity="high" />
+                <p className="font-medium">"Upgrade" does nothing when pressed</p>
                 <p className="font-mono text-[0.8125rem] text-ink-2">
                   <span className="text-critical">1 failed</span>
                   <br />
-                  /checkout throws no uncaught error
+                  /pricing answers when "Upgrade" is pressed
                 </p>
               </div>
             </Card>
@@ -139,9 +147,11 @@ export default function Home() {
                   <ShieldCheck aria-hidden className="size-4" /> Fix verified
                 </p>
                 <p className="font-mono text-[0.8125rem] leading-6">
-                  <span className="block border-l-2 border-high-fill bg-del px-3">- cart.total.toFixed(2)</span>
+                  <span className="block border-l-2 border-high-fill bg-del px-3">
+                    - &lt;Button&gt;Upgrade&lt;/Button&gt;
+                  </span>
                   <span className="block border-l-2 border-steel-fill bg-add px-3">
-                    + (cart?.total ?? 0).toFixed(2)
+                    + &lt;Button onClick=&#123;upgrade&#125;&gt;Upgrade&lt;/Button&gt;
                   </span>
                 </p>
               </div>

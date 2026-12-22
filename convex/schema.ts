@@ -7,6 +7,7 @@ import {
   vHealStatus,
   vLevel,
   vMode,
+  vOutcome,
   vProbeStatus,
   vRecheck,
   vRouteSource,
@@ -89,6 +90,8 @@ export default defineSchema({
     isKey: v.boolean(),
     probeStatus: vProbeStatus,
     problemCount: v.number(),
+    /** Every control on the page got an answer, so a missing bug here is a fixed bug. */
+    pressed: v.optional(v.boolean()),
     loadMs: v.optional(v.number()),
     skipReason: v.optional(v.string()),
     screenshotStorageId: v.optional(v.id("_storage")),
@@ -97,6 +100,15 @@ export default defineSchema({
   })
     .index("by_audit", ["auditId", "rank"])
     .index("by_audit_url", ["auditId", "url"]),
+
+  /** Buttons and other controls, with what happened when each was pressed. */
+  controls: defineTable({
+    auditId: v.id("audits"),
+    routeId: v.id("routes"),
+    label: v.string(),
+    outcome: vOutcome,
+    note: v.optional(v.string()),
+  }).index("by_audit", ["auditId"]),
 
   steps: defineTable({
     auditId: v.id("audits"),
@@ -121,6 +133,8 @@ export default defineSchema({
     occurrences: v.number(),
     thirdParty: v.boolean(),
     evidence: vEvidence,
+    /** The control to press, when the bug needs one. */
+    control: v.optional(v.string()),
     screenshotStorageId: v.optional(v.id("_storage")),
     reproTest: v.string(),
     sentryIssueId: v.optional(v.string()),
@@ -146,6 +160,8 @@ export default defineSchema({
     path: v.string(),
     /** Page the bug was last seen on. Only an audit that opens it can call the bug fixed. */
     pageUrl: v.string(),
+    /** The bug shows only when a control is pressed. */
+    needsPress: v.optional(v.boolean()),
     firstSeenAuditId: v.id("audits"),
     fixedInAuditId: v.optional(v.id("audits")),
     reappearedInAuditId: v.optional(v.id("audits")),

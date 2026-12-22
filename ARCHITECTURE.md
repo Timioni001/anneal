@@ -21,19 +21,45 @@ browser ── Convex queries and mutations ── workflow (one per audit)
 
 1. **Map.** The URL is checked and opened once. Firecrawl lists the site's URLs and extracts titles, navigation links and forms. Anneal keeps 40 pages: those with errors in your Sentry first, then the home page, the main navigation, pages with forms, and the rest.
 2. **Probe.** One sandbox opens each page in Chromium, one a second. It records uncaught errors, console errors, failed requests, missing files, insecure content and slow loads, and takes a screenshot. It then checks up to 20 linked pages that were not opened. Each page is saved as soon as it is done, so the interface fills in live.
-3. **Group.** Every error goes to Sentry with a fingerprint made of the site, the category, the address and the message without its numbers and ids. Anneal reads back which issue each error landed in, and makes one finding per issue.
-4. **Heal.** The repo is cloned, installed, tested and started. For each of the five worst findings:
+3. **Press.** Still in that sandbox, and only if the owner verified the site. See [Pressing buttons](#pressing-buttons). On other sites the buttons are listed and not pressed.
+4. **Group.** Every error goes to Sentry with a fingerprint made of the site, the category, the address and the message without its numbers and ids. Anneal reads back which issue each error landed in, and makes one finding per issue.
+5. **Heal.** The repo is cloned, installed, tested and started. If the live site is not verified, its buttons are pressed in this copy, on the pages that open there without a problem. For each of the five worst findings:
    1. The repro test runs against the local copy. If it passes there, the finding is marked "not reproduced".
    2. The model gets the bug, the stack trace and the relevant source files, and returns a diff and a regression test.
    3. The diff is checked. It may not touch tests, manifests, lockfiles, CI or `.env` files.
    4. The regression test has to fail on the unpatched code.
    5. The patch is applied and the app restarted. The repro test, the regression test and the repo's own tests all have to pass.
    6. If anything fails, the patch is reverted and the model sees why. After three attempts the last patch is kept and marked unverified.
-5. **Finish.** The score starts at 100 and loses 25 for each critical finding, 12 for high, 5 for medium and 2 for low. Findings are compared with every bug the site has had. A bug counts as fixed only when an audit opens its page again and does not see it.
+6. **Finish.** The score starts at 100 and loses 25 for each critical finding, 12 for high, 5 for medium and 2 for low. Findings are compared with every bug the site has had. A bug counts as fixed only when an audit opens its page again and does not see it. If the bug is behind a button, every button on that page has to be pressed again.
 
 If the repo already fails its own tests, a patch cannot be marked verified, because nothing would show that it broke something. It is marked "patched" instead.
 
 If Heal cannot start the app, the audit still finishes with its Watch results and says why Heal stopped.
+
+## Pressing buttons
+
+Each control gets one of these results, by fixed rules and without a model:
+
+| Result    | Meaning                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------ |
+| `works`   | The page changed, or it opened, copied, scrolled, asked or requested something                         |
+| `held`    | It tried to save or send, and Anneal stopped it                                                        |
+| `breaks`  | An error was thrown or a request failed, twice in a row                                                |
+| `dead`    | Nothing happened, twice in a row, and no code is attached to the control or anything around it         |
+| `quiet`   | Nothing visible happened, but code is attached. Shown, and not reported as a problem                   |
+| `skipped` | Off, already selected, part of a form, covered, waiting for text, or named like delete, pay or log out |
+| `listed`  | Found on a site nobody has verified, so not pressed                                                    |
+
+What keeps false alarms out:
+
+- Every problem has to happen again on a freshly opened page.
+- "No code attached" is checked in the page: listeners, inline handlers, and the props React, Vue and others leave on an element. If the page listens for all clicks in one place, Anneal cannot tell, so it stays quiet.
+- Parts of the page that change by themselves, such as clocks, do not count as an answer. Neither do analytics calls.
+- After a request was held back, later errors are ignored, because Anneal caused them.
+- If the page crashed while loading, its silent buttons are a symptom and are not reported.
+- The same button in the same place on many pages is pressed once.
+
+Writes are stopped in the browser: every HTTP method but GET, HEAD and OPTIONS, and every message on a WebSocket. Convex is the exception, because it reads over a socket: its messages say whether they subscribe or write, so subscriptions pass and mutations and actions do not. A site that changes data on a plain GET from a button is not covered. That is why pressing needs the owner's consent.
 
 ## Why each service is here
 
@@ -46,9 +72,9 @@ If Heal cannot start the app, the audit still finishes with its Watch results an
 ## Safety
 
 - **Private networks.** Only http and https URLs that resolve to public addresses are opened. In the sandbox all browser traffic goes through a small proxy that resolves each host, checks the address and connects to that same address. This covers redirects, images and scripts, and DNS answers that change. When `HTTPS_PROXY` is set, that proxy resolves the name again, so it has to block private addresses too.
-- **Read-only.** During Watch, requests other than GET, HEAD and OPTIONS are blocked in the browser. Forms are never submitted, and links that look like "log out" or "delete" are not followed.
+- **Read-only.** During Watch and while pressing, requests other than GET, HEAD and OPTIONS are blocked in the browser. Forms are never submitted, and links that look like "log out" or "delete" are not followed.
 - **robots.txt** is obeyed for every page.
-- **Ownership.** Until you prove a site is yours with a meta tag or `/.well-known/anneal.txt`, Heal only tests the local copy. After that it also runs the repro tests on the live site.
+- **Ownership.** Until you prove a site is yours with a meta tag or `/.well-known/anneal.txt`, no live button is pressed and Heal only tests the local copy. After that Watch presses buttons, and Heal also runs the repro tests on the live site. Repro tests that press a button hold back writes too.
 - **Repos** must be public and on github.com. The remote is removed after cloning, so nothing can be pushed.
 - **Sandboxes** are deleted when their phase ends and again when the audit ends. A job every 30 minutes removes any that were missed, and Daytona deletes them after 45 minutes regardless.
 - **Secrets.** Linked Sentry tokens are kept in a separate table that no public function reads. Service keys only exist as Convex environment variables. Neither is sent to the sandbox.
@@ -60,6 +86,7 @@ If Heal cannot start the app, the audit still finishes with its Watch results an
 | ------------------ | ------------------------------------------------ | ----------------------------------------------- |
 | Pages per audit    | 40                                               | Keeps the visit small for the site being tested |
 | Page opens         | 1 a second                                       | Same                                            |
+| Buttons per audit  | 120, and 40 on one page                          | Fits in the probe time                          |
 | Probe time         | 10 minutes                                       | Fits in one Convex action                       |
 | Heal time          | 20 minutes                                       | Shared by all findings                          |
 | Findings healed    | 5, with 3 attempts each                          | Bounds cost                                     |

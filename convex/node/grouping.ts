@@ -12,9 +12,10 @@ import {
 import { buildReproTest } from "../../shared/reproTest";
 import { severityRank } from "../../shared/severity";
 import { pathOf } from "../../shared/site";
-import { LIMITS, type RawError } from "../../shared/types";
+import { LIMITS, type PageResult, type RawError } from "../../shared/types";
 import { internal } from "../_generated/api";
-import { internalAction } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { internalAction, type ActionCtx } from "../_generated/server";
 import { AuditError, createSentryClient, requireEnv, runPhase } from "./errors";
 import type { ProbeOutput } from "./probeRunner";
 import { resolveEventGroup, searchIssues, SentryApiError } from "./sentryApi";
@@ -97,19 +98,127 @@ async function readGroups(
   return { issueOf, missing: waiting.size };
 }
 
+/** Sends the errors to Sentry, reads its groups back and saves one finding for each. */
+export async function groupAndSave(
+  ctx: ActionCtx,
+  audit: Doc<"audits">,
+  errors: readonly RawError[],
+  pages: readonly PageResult[],
+): Promise<void> {
+  const auditId = audit._id;
+  const routes = await ctx.runQuery(internal.pipeline.loadRoutes, { auditId });
+  const log = (message: string, level: "info" | "warn" = "info") =>
+    ctx.runMutation(internal.pipeline.log, { auditId, message, level });
+  const keyPages = new Set(routes.filter((route) => route.isKey).map((route) => route.url));
+  const local = groupErrors(errors, keyPages);
+  const org = requireEnv("SENTRY_ORG");
+  const project = requireEnv("SENTRY_FINDINGS_PROJECT");
+  const token = requireEnv("SENTRY_AUTH_TOKEN");
+  const eventIds = await sendToSentry(local, { auditId, siteId: audit.siteId, environment: "audit" });
+
+  let groups = local;
+  let issueOf = new Map<string, string>();
+  const permalinks = new Map<string, string>();
+  try {
+    const read = await readGroups(org, token, eventIds);
+    issueOf = read.issueOf;
+    groups = mergeByIssue(local, issueOf);
+    const issues = await searchIssues(org, token, `project:${project} audit_id:${auditId}`, "date");
+    for (const issue of issues) if (issue.permalink) permalinks.set(issue.id, issue.permalink);
+    if (read.missing > 0) {
+      await log(`Sentry has not processed ${read.missing} of the errors yet, so Anneal grouped those itself`, "warn");
+    }
+  } catch (error) {
+    if (!(error instanceof SentryApiError)) throw error;
+    if (error.status === 401 || error.status === 403) {
+      throw new AuditError("Sentry refused SENTRY_AUTH_TOKEN. It needs the org:read and event:read scopes.");
+    }
+    await log("Sentry could not be read, so Anneal grouped the errors itself", "warn");
+  }
+
+  const pageByUrl = new Map(pages.map((page) => [page.url, page]));
+  const routeByUrl = new Map(routes.map((route) => [route.url, route]));
+  const findings = groups
+    .sort((a, b) => severityRank(a.severity) - severityRank(b.severity))
+    .slice(0, LIMITS.maxFindings)
+    .map((group) => {
+      const first = group.errors[0]!;
+      const page = pageByUrl.get(first.pageUrl);
+      const userIssue = group.errors
+        .map((error) => ({ error, issue: routeByUrl.get(error.pageUrl)?.userIssue }))
+        .find(({ error, issue }) => issue && matchesUserIssue(error, issue.title))?.issue;
+      // The user's own trace comes from real visitors, often with source maps applied.
+      const stackTrace = userIssue?.stackTrace ?? first.stack;
+      const issueId = issueOf.get(group.key);
+      const permalink = issueId ? permalinks.get(issueId) : undefined;
+      return {
+        routeUrl: first.pageUrl,
+        findingKey: group.key,
+        severity: group.severity,
+        severityRank: severityRank(group.severity),
+        category: first.category,
+        summary: summarize(first),
+        message: first.message.slice(0, 2000),
+        path: first.path,
+        occurrences: group.errors.length,
+        thirdParty: first.thirdParty,
+        evidence: {
+          steps: stepsFor(first, page),
+          consoleLines: (page?.consoleLines ?? []).slice(0, 20),
+          ...(first.exchange
+            ? {
+                request: {
+                  method: first.exchange.method,
+                  url: first.exchange.url,
+                  ...(first.exchange.resourceType ? { resourceType: first.exchange.resourceType } : {}),
+                },
+                response: {
+                  ...(first.exchange.status !== undefined ? { status: first.exchange.status } : {}),
+                  ...(first.exchange.failure ? { failure: first.exchange.failure } : {}),
+                },
+              }
+            : {}),
+        },
+        ...(first.control ? { control: first.control.label } : {}),
+        ...(first.screenshotId ? { screenshotStorageId: first.screenshotId as Id<"_storage"> } : {}),
+        reproTest: buildReproTest({
+          kind: first.kind,
+          category: first.category,
+          origin: audit.origin,
+          pagePath: pathOf(first.pageUrl),
+          message: first.message,
+          slowMs: LIMITS.slowPageMs,
+          ...(first.control ? { control: first.control } : {}),
+          ...(first.exchange ? { resourceUrl: first.exchange.url } : {}),
+        }),
+        ...(issueId ? { sentryIssueId: issueId } : {}),
+        ...(permalink ? { sentryPermalink: permalink } : {}),
+        ...(stackTrace
+          ? {
+              stackTrace: stackTrace.slice(0, 8000),
+              stackSource: userIssue?.stackTrace ? ("sentry" as const) : ("probe" as const),
+            }
+          : {}),
+      };
+    });
+  await ctx.runMutation(internal.pipeline.saveFindings, { auditId, findings });
+  await log(
+    issueOf.size > 0
+      ? `Sentry grouped ${errors.length} ${errors.length === 1 ? "error" : "errors"} into ${findings.length} ${findings.length === 1 ? "finding" : "findings"}`
+      : `Grouped ${errors.length} errors into ${findings.length} findings`,
+  );
+}
+
 export const run = internalAction({
   args: { auditId: v.id("audits") },
   returns: v.null(),
   handler: async (ctx, { auditId }) =>
     runPhase(ctx, auditId, "grouping", "The errors could not be grouped. Start the audit again.", async () => {
       const { audit } = await ctx.runQuery(internal.pipeline.load, { auditId });
-      const routes = await ctx.runQuery(internal.pipeline.loadRoutes, { auditId });
-      const log = (message: string, level: "info" | "warn" = "info") =>
-        ctx.runMutation(internal.pipeline.log, { auditId, message, level });
       const blob = audit.rawStorageId ? await ctx.storage.get(audit.rawStorageId) : null;
       if (!blob) throw new Error("probe output is missing");
       const probe = JSON.parse(await blob.text()) as ProbeOutput;
-      const errors: RawError[] = [...probe.pages.flatMap((page) => page.errors), ...probe.links];
+      const errors: RawError[] = [...probe.pages.flatMap((page) => page.errors), ...probe.links, ...probe.pressed];
       await ctx.runMutation(internal.pipeline.setStatus, {
         auditId,
         status: "grouping",
@@ -118,109 +227,7 @@ export const run = internalAction({
             ? "No errors to group"
             : `Sending ${errors.length} ${errors.length === 1 ? "error" : "errors"} to Sentry`,
       });
-      if (errors.length === 0) {
-        await ctx.runMutation(internal.pipeline.saveFindings, { auditId, findings: [] });
-        return null;
-      }
-
-      const keyPages = new Set(routes.filter((route) => route.isKey).map((route) => route.url));
-      const local = groupErrors(errors, keyPages);
-      const org = requireEnv("SENTRY_ORG");
-      const project = requireEnv("SENTRY_FINDINGS_PROJECT");
-      const token = requireEnv("SENTRY_AUTH_TOKEN");
-      const eventIds = await sendToSentry(local, { auditId, siteId: audit.siteId, environment: "audit" });
-
-      let groups = local;
-      let issueOf = new Map<string, string>();
-      const permalinks = new Map<string, string>();
-      try {
-        const read = await readGroups(org, token, eventIds);
-        issueOf = read.issueOf;
-        groups = mergeByIssue(local, issueOf);
-        const issues = await searchIssues(org, token, `project:${project} audit_id:${auditId}`, "date");
-        for (const issue of issues) if (issue.permalink) permalinks.set(issue.id, issue.permalink);
-        if (read.missing > 0) {
-          await log(
-            `Sentry has not processed ${read.missing} of the errors yet, so Anneal grouped those itself`,
-            "warn",
-          );
-        }
-      } catch (error) {
-        if (!(error instanceof SentryApiError)) throw error;
-        if (error.status === 401 || error.status === 403) {
-          throw new AuditError("Sentry refused SENTRY_AUTH_TOKEN. It needs the org:read and event:read scopes.");
-        }
-        await log("Sentry could not be read, so Anneal grouped the errors itself", "warn");
-      }
-
-      const pageByUrl = new Map(probe.pages.map((page) => [page.url, page]));
-      const routeByUrl = new Map(routes.map((route) => [route.url, route]));
-      const findings = groups
-        .sort((a, b) => severityRank(a.severity) - severityRank(b.severity))
-        .slice(0, LIMITS.maxFindings)
-        .map((group) => {
-          const first = group.errors[0]!;
-          const page = pageByUrl.get(first.pageUrl);
-          const userIssue = group.errors
-            .map((error) => ({ error, issue: routeByUrl.get(error.pageUrl)?.userIssue }))
-            .find(({ error, issue }) => issue && matchesUserIssue(error, issue.title))?.issue;
-          // The user's own trace comes from real visitors, often with source maps applied.
-          const stackTrace = userIssue?.stackTrace ?? first.stack;
-          const issueId = issueOf.get(group.key);
-          const permalink = issueId ? permalinks.get(issueId) : undefined;
-          return {
-            routeUrl: first.pageUrl,
-            findingKey: group.key,
-            severity: group.severity,
-            severityRank: severityRank(group.severity),
-            category: first.category,
-            summary: summarize(first),
-            message: first.message.slice(0, 2000),
-            path: first.path,
-            occurrences: group.errors.length,
-            thirdParty: first.thirdParty,
-            evidence: {
-              steps: stepsFor(first, page),
-              consoleLines: (page?.consoleLines ?? []).slice(0, 20),
-              ...(first.exchange
-                ? {
-                    request: {
-                      method: first.exchange.method,
-                      url: first.exchange.url,
-                      ...(first.exchange.resourceType ? { resourceType: first.exchange.resourceType } : {}),
-                    },
-                    response: {
-                      ...(first.exchange.status !== undefined ? { status: first.exchange.status } : {}),
-                      ...(first.exchange.failure ? { failure: first.exchange.failure } : {}),
-                    },
-                  }
-                : {}),
-            },
-            reproTest: buildReproTest({
-              kind: first.kind,
-              category: first.category,
-              origin: audit.origin,
-              pagePath: pathOf(first.pageUrl),
-              message: first.message,
-              slowMs: LIMITS.slowPageMs,
-              ...(first.exchange ? { resourceUrl: first.exchange.url } : {}),
-            }),
-            ...(issueId ? { sentryIssueId: issueId } : {}),
-            ...(permalink ? { sentryPermalink: permalink } : {}),
-            ...(stackTrace
-              ? {
-                  stackTrace: stackTrace.slice(0, 8000),
-                  stackSource: userIssue?.stackTrace ? ("sentry" as const) : ("probe" as const),
-                }
-              : {}),
-          };
-        });
-      await ctx.runMutation(internal.pipeline.saveFindings, { auditId, findings });
-      await log(
-        issueOf.size > 0
-          ? `Sentry grouped ${errors.length} ${errors.length === 1 ? "error" : "errors"} into ${findings.length} ${findings.length === 1 ? "finding" : "findings"}`
-          : `Grouped ${errors.length} errors into ${findings.length} findings`,
-      );
+      if (errors.length > 0) await groupAndSave(ctx, audit, errors, probe.pages);
       return null;
     }),
 });
