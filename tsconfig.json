@@ -16,7 +16,7 @@
     "noEmit": true,
     "allowJs": false,
     "types": ["node", "vite/client"],
-    "paths": { "@/*": ["./src/*"] }
+    "paths": { "@/*": ["./src/*"], "@shared/*": ["./shared/*"], "@convex/*": ["./convex/*"] }
   },
   "include": ["src", "shared", "probe", "tests", "convex", "*.ts"],
   "exclude": ["convex/_generated"]

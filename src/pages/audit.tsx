@@ -1,0 +1,395 @@
+import { useAction, useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { ChevronRight, Download, ExternalLink, Link2, RotateCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Link, useLocation, useSearchParams } from "wouter";
+import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { Activity } from "@/components/activity";
+import { CategoryIcon } from "@/components/category-icon";
+import { Missing } from "@/components/boundary";
+import { DotGrid } from "@/components/dot-grid";
+import { Gauge } from "@/components/gauge";
+import { HealBadge } from "@/components/heal-badge";
+import { HeatPanel } from "@/components/heat-panel";
+import { PhaseTrack } from "@/components/phase-track";
+import {
+  Button,
+  Card,
+  cx,
+  Empty,
+  LinkButton,
+  Loading,
+  SeverityTag,
+  Skeleton,
+  TabPanel,
+  Tabs,
+  useCopy,
+} from "@/components/ui";
+import { clientId, errorMessage } from "@/lib/client";
+import { duration, hostOf, isRunning, longDate, plural, STATUS_LABEL } from "@/lib/format";
+import { download } from "@/lib/download";
+import { useTitle } from "@/lib/use-title";
+
+type PublicAudit = NonNullable<FunctionReturnType<typeof api.audits.getAudit>>;
+type Finding = FunctionReturnType<typeof api.audits.listFindings>[number];
+type RouteRow = FunctionReturnType<typeof api.audits.listRoutes>[number];
+
+function Elapsed({ audit }: { audit: PublicAudit }) {
+  const [now, setNow] = useState(() => Date.now());
+  const running = isRunning(audit.status);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  return <span className="tabular-nums">{duration((audit.finishedAt ?? now) - audit.startedAt)}</span>;
+}
+
+/** What the metal does: hot while it works and for bad scores, cooled steel for good ones. */
+function heatOf(audit: PublicAudit): number {
+  if (isRunning(audit.status) || audit.score === null) return 1;
+  const open = 100 - audit.score;
+  return Math.min(1, open / 30);
+}
+
+function headline(audit: PublicAudit, findings: number): string {
+  if (audit.status === "failed") return "The audit stopped early";
+  if (isRunning(audit.status)) return STATUS_LABEL[audit.status];
+  if (findings === 0) return "Nothing broke";
+  return audit.verifiedCount > 0
+    ? `${plural(findings, "problem")} found, ${plural(audit.verifiedCount, "fix", "fixes")} verified`
+    : `${plural(findings, "problem")} found`;
+}
+
+function FindingRow({ finding, slug }: { finding: Finding; slug: string }) {
+  return (
+    <li>
+      <Link
+        href={`/a/${slug}/f/${finding._id}`}
+        className="group flex items-center gap-4 rounded-md border border-line bg-card p-4 transition duration-200 ease-out hover:border-ink"
+      >
+        <CategoryIcon category={finding.category} />
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 font-medium break-words">{finding.summary}</span>
+          <span className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <SeverityTag severity={finding.severity} />
+            {finding.healStatus && <HealBadge status={finding.healStatus} />}
+            <span className="text-sm text-ink-2">
+              {finding.occurrences > 1 ? `Seen ${finding.occurrences} times` : "Seen once"}
+              {finding.thirdParty ? ", third party" : ""}
+            </span>
+          </span>
+        </span>
+        <ChevronRight
+          aria-hidden
+          className="size-5 shrink-0 text-ink-3 transition-transform group-hover:translate-x-0.5"
+        />
+      </Link>
+    </li>
+  );
+}
+
+function Pages({ routes }: { routes: RouteRow[] | undefined }) {
+  if (!routes) return <Skeleton className="h-72" />;
+  if (routes.length === 0) return <Empty title="No pages yet">Pages appear here once the site has been mapped.</Empty>;
+  return (
+    <ul className="divide-y divide-line">
+      {routes.map((route) => (
+        <li key={route._id} className="flex items-center gap-4 py-3">
+          <span
+            aria-hidden
+            className={cx(
+              "size-2.5 shrink-0 rounded-full",
+              route.probeStatus === "ok"
+                ? "bg-ink"
+                : route.probeStatus === "problem"
+                  ? "bg-high-fill"
+                  : "border-2 border-line-2",
+            )}
+          />
+          <span className="min-w-0 flex-1">
+            <a
+              href={route.url}
+              target="_blank"
+              rel="noreferrer"
+              className="block truncate py-1 font-mono text-[0.875rem] underline-offset-4 hover:underline"
+            >
+              {route.path}
+            </a>
+            <span className="block truncate text-sm text-ink-2">
+              {route.probeStatus === "skipped"
+                ? `Skipped. ${route.skipReason ?? ""}`
+                : (route.title ?? "Untitled page")}
+              {route.source === "sentry" ? " (from your Sentry)" : ""}
+            </span>
+          </span>
+          <span className="shrink-0 text-right text-sm text-ink-2 tabular-nums">
+            {route.problemCount > 0 && (
+              <span className="block font-medium text-high">{plural(route.problemCount, "problem")}</span>
+            )}
+            {route.probeStatus === "pending"
+              ? "Waiting"
+              : route.loadMs !== null
+                ? `${(route.loadMs / 1000).toFixed(1)} s`
+                : (route.statusCode ?? "")}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Changes({ audit }: { audit: PublicAudit }) {
+  const change = audit.comparison;
+  if (!change?.previousAuditId) return null;
+  const rows = [
+    ["New", change.added],
+    ["Back again", change.reappeared],
+    ["Still open", change.persisting],
+    ["Fixed", change.fixed],
+    ["Not checked this time", change.unchecked],
+  ] as const;
+  return (
+    <Card>
+      <h2 className="text-heading">Since the last audit</h2>
+      <dl className="mt-3 divide-y divide-line">
+        {rows
+          .filter(([label, count]) => count > 0 || label === "New" || label === "Fixed")
+          .map(([label, count]) => (
+            <div key={label} className="flex justify-between py-2">
+              <dt className="text-ink-2">{label}</dt>
+              <dd className="font-medium tabular-nums">{count}</dd>
+            </div>
+          ))}
+      </dl>
+    </Card>
+  );
+}
+
+function Actions({ audit }: { audit: PublicAudit }) {
+  const [, navigate] = useLocation();
+  const site = useQuery(api.sites.getSite, { siteId: audit.siteId, clientId: clientId() });
+  const startAudit = useMutation(api.audits.startAudit);
+  const getReport = useAction(api.reports.getAuditReport);
+  const [copied, copy] = useCopy();
+  const [busy, setBusy] = useState<"run" | "report" | null>(null);
+  const running = isRunning(audit.status);
+  const attempt = (kind: "run" | "report", work: () => Promise<unknown>) => {
+    setBusy(kind);
+    work()
+      .catch((error: unknown) => toast.error(errorMessage(error)))
+      .finally(() => setBusy(null));
+  };
+  return (
+    <div className="flex flex-wrap gap-2">
+      {!running && site?.canManage && (
+        <Button
+          variant="light"
+          busy={busy === "run"}
+          onClick={() =>
+            attempt("run", async () => {
+              const next = await startAudit({ siteId: audit.siteId, mode: audit.mode, clientId: clientId() });
+              navigate(`/a/${next.shareSlug}`);
+            })
+          }
+        >
+          {busy !== "run" && <RotateCw aria-hidden className="size-4" />} Run it again
+        </Button>
+      )}
+      <Button variant="glass" onClick={() => copy(`${location.origin}/a/${audit.shareSlug}`)}>
+        <Link2 aria-hidden className="size-4" /> <span aria-live="polite">{copied ? "Copied" : "Copy link"}</span>
+      </Button>
+      {!running && (
+        <Button
+          variant="glass"
+          busy={busy === "report"}
+          onClick={() =>
+            attempt("report", async () => {
+              const report = await getReport({ auditId: audit._id });
+              download(`anneal-${hostOf(audit.siteUrl)}.json`, JSON.stringify(report, null, 2), "application/json");
+            })
+          }
+        >
+          {busy !== "report" && <Download aria-hidden className="size-4" />} Report
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type Tab = "findings" | "pages" | "activity";
+
+function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
+  const running = isRunning(audit.status);
+  const auditId: Id<"audits"> = audit._id;
+  const findings = useQuery(api.audits.listFindings, { auditId });
+  const routes = useQuery(api.audits.listRoutes, { auditId });
+  const [params, setParams] = useSearchParams();
+  const total = Object.values(audit.findingCounts).reduce((sum, count) => sum + count, 0);
+  const asked = params.get("tab");
+  const tab: Tab =
+    asked === "findings" || asked === "pages" || asked === "activity"
+      ? asked
+      : total === 0 && audit.status !== "done"
+        ? "activity"
+        : "findings";
+  const current =
+    audit.status === "probing" ? routes?.find((route) => route.probeStatus === "pending")?._id : undefined;
+  return (
+    <div className="shell mt-6 grid gap-6 lg:grid-cols-[1fr_20rem]">
+      <div className="order-2 min-w-0 lg:order-1">
+        <h2 className="sr-only">Results</h2>
+        <Tabs
+          label="Results"
+          value={tab}
+          onChange={(value) => setParams({ tab: value }, { replace: true })}
+          tabs={[
+            { value: "findings", label: "Findings", count: total },
+            { value: "pages", label: "Pages", count: audit.pagesFound },
+            { value: "activity", label: "Activity" },
+          ]}
+        />
+        <TabPanel tab={tab}>
+          {tab === "activity" ? (
+            <Activity auditId={auditId} running={running} />
+          ) : tab === "pages" ? (
+            <Pages routes={routes} />
+          ) : !findings ? (
+            <>
+              <Loading label="Loading the findings" />
+              <Skeleton className="h-72" />
+            </>
+          ) : findings.length > 0 ? (
+            <ul className="space-y-3">
+              {findings.map((finding) => (
+                <FindingRow key={finding._id} finding={finding} slug={slug} />
+              ))}
+            </ul>
+          ) : running ? (
+            <Empty title="No findings yet">
+              Problems show up here once every page has been opened and the errors are grouped.
+            </Empty>
+          ) : audit.status === "failed" ? (
+            <Empty title="No findings">
+              The audit stopped before it could report any. The Activity tab shows how far it got.
+            </Empty>
+          ) : (
+            <Empty title="Nothing broke">
+              Anneal opened {plural(audit.pagesProbed, "page")} and saw no crash, failed request, dead link or missing
+              file. Turn on the daily re-check to hear when that changes.
+            </Empty>
+          )}
+        </TabPanel>
+      </div>
+      <aside className="order-1 space-y-4 lg:order-2">
+        <Card>
+          <div className="mb-4 flex items-baseline justify-between">
+            <h2 className="text-heading">Pages</h2>
+            <p className="text-sm text-ink-2 tabular-nums">
+              {audit.pagesProbed} of {audit.pagesFound}
+            </p>
+          </div>
+          {routes?.length ? (
+            <DotGrid
+              dots={routes.map((route) => ({
+                id: route._id,
+                path: route.path,
+                status: route.probeStatus,
+                problems: route.problemCount,
+              }))}
+              {...(current ? { current } : {})}
+            />
+          ) : (
+            <p className="text-ink-2">{running ? "Looking for pages." : "No page was opened."}</p>
+          )}
+        </Card>
+        <Changes audit={audit} />
+        <p className="px-1 text-sm text-ink-2">
+          Anyone with this link can see the findings, including error traces and patches.
+        </p>
+      </aside>
+    </div>
+  );
+}
+
+export default function Audit({ slug }: { slug: string }) {
+  const audit = useQuery(api.audits.getAudit, { shareSlug: slug });
+  useTitle(audit ? `Audit of ${hostOf(audit.siteUrl)}` : "Audit");
+  if (audit === undefined) {
+    return (
+      <div className="shell pt-4">
+        <Loading label="Loading the audit" />
+        <Skeleton className="h-80 rounded-xl" />
+      </div>
+    );
+  }
+  if (audit === null)
+    return (
+      <Missing title="This audit does not exist">
+        The link may be incomplete. Ask for it again, or start your own audit.
+      </Missing>
+    );
+  const running = isRunning(audit.status);
+  const total = Object.values(audit.findingCounts).reduce((sum, count) => sum + count, 0);
+  return (
+    <>
+      <div className="mx-auto w-[min(80rem,100%-1rem)] sm:w-[min(80rem,100%-2rem)]">
+        <HeatPanel heat={heatOf(audit)} className="p-5 sm:p-8 lg:p-10">
+          <div className="grid gap-8 lg:grid-cols-[1fr_auto] lg:items-end">
+            <div className="min-w-0">
+              <p className="flex flex-wrap items-center gap-x-3 text-night-muted">
+                <Link
+                  href={`/s/${audit.siteId}`}
+                  className="inline-flex min-h-11 items-center font-medium break-all text-night-ink underline underline-offset-4"
+                >
+                  {hostOf(audit.siteUrl)}
+                </Link>
+                <span>
+                  {audit.mode === "heal"
+                    ? "Heal audit"
+                    : audit.trigger === "scheduled"
+                      ? "Daily re-check"
+                      : "Watch audit"}
+                </span>
+              </p>
+              <h1 className="mt-2 text-title">{headline(audit, total)}</h1>
+              <p className="mt-2 text-night-muted">
+                {longDate(audit.startedAt)}, {running ? "running for " : "took "}
+                <Elapsed audit={audit} />
+              </p>
+              {audit.error && (
+                <p role="alert" className="mt-4 max-w-prose rounded-md border border-night-line bg-night/80 p-4">
+                  {audit.error}
+                </p>
+              )}
+              <div className="mt-6">
+                <Actions audit={audit} />
+              </div>
+            </div>
+            {running ? (
+              <div className="w-full lg:w-96 lg:rounded-lg lg:bg-night/80 lg:p-5">
+                <PhaseTrack status={audit.status} mode={audit.mode} />
+              </div>
+            ) : (
+              audit.score !== null && (
+                <div className="rounded-lg bg-night/80 p-5">
+                  <Gauge score={audit.score} night className="mx-auto w-56" />
+                </div>
+              )
+            )}
+          </div>
+        </HeatPanel>
+      </div>
+      <Body audit={audit} slug={slug} />
+      {audit.status === "failed" && (
+        <div className="shell mt-6">
+          <LinkButton href={audit.siteUrl}>
+            Open the site <ExternalLink aria-hidden className="size-4" />
+          </LinkButton>
+        </div>
+      )}
+    </>
+  );
+}

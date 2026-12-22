@@ -35,6 +35,7 @@ await new Promise<void>((done, fail) => {
   const read = (chunk: Buffer) => {
     output += chunk.toString();
     if (output.includes("functions ready")) done();
+    if (/validation failed|error TS|Unable to push/i.test(output)) fail(new Error(output));
   };
   dev.stdout.on("data", read);
   dev.stderr.on("data", read);

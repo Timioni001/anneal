@@ -23,7 +23,8 @@ if (!url || !deployment) {
 }
 
 const client = new ConvexHttpClient(deployment);
-const clientId = `check-${randomUUID()}`;
+/** Set ANNEAL_CLIENT_ID to a browser's id to see the audit under My sites there. */
+const clientId = process.env.ANNEAL_CLIENT_ID ?? `check-${randomUUID()}`;
 
 async function main(): Promise<number> {
   const siteId = await client.mutation(api.sites.createSite, { url: url!, clientId, ...(repoUrl ? { repoUrl } : {}) });

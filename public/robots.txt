@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+# Audits are shared by link and stay out of search results.
+Disallow: /a/
+Disallow: /s/
