@@ -1,0 +1,373 @@
+/**
+ * Local stand-ins for Firecrawl, Daytona, Sentry and Anthropic. They speak the same
+ * HTTP as the real services, so the real SDKs and the whole pipeline run against
+ * them without keys. They check Anneal's code. They do not check the services.
+ *
+ * "Sandbox" commands run on this machine, so use this only in a container.
+ */
+import { execFile, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { dirname, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { nextFix } from "./fixes";
+import { makeRepo } from "./repo";
+
+export interface HarnessLog {
+  sandboxesCreated: string[];
+  sandboxesDeleted: string[];
+  snapshotsBuilt: number;
+  sentryEvents: number;
+  llmCalls: number;
+}
+
+type Json = Record<string, unknown>;
+const HOME = "/opt/anneal";
+
+interface Handler {
+  method: string;
+  path: RegExp;
+  run(match: string[], body: Buffer, request: http.IncomingMessage, response: http.ServerResponse): unknown;
+}
+
+export async function startServices(
+  port: number,
+  pages: readonly string[],
+): Promise<{ log: HarnessLog; close(): void }> {
+  const base = `http://127.0.0.1:${port}`;
+  const log: HarnessLog = {
+    sandboxesCreated: [],
+    sandboxesDeleted: [],
+    snapshotsBuilt: 0,
+    sentryEvents: 0,
+    llmCalls: 0,
+  };
+  const json = (body: Buffer) => JSON.parse(body.toString("utf8") || "{}") as Json;
+
+  // Firecrawl
+  const document = (url: string) => ({
+    links: pages.map((path) => new URL(path, url).href),
+    json: {
+      title: `Title of ${new URL(url).pathname}`,
+      links: [new URL("/login", url).href],
+      forms: url.endsWith("/login") ? [{ purpose: "sign in" }] : [],
+    },
+    metadata: { title: `Title of ${new URL(url).pathname}`, sourceURL: url, statusCode: 200 },
+  });
+  const jobs = new Map<string, string[]>();
+  const firecrawl: Handler[] = [
+    {
+      method: "POST",
+      path: /^\/firecrawl\/v2\/map$/,
+      run: (_m, body) => ({
+        success: true,
+        links: pages.map((path) => ({ url: new URL(path, json(body).url as string).href })),
+      }),
+    },
+    {
+      method: "POST",
+      path: /^\/firecrawl\/v2\/scrape$/,
+      run: (_m, body) => ({ success: true, data: document(json(body).url as string) }),
+    },
+    {
+      method: "POST",
+      path: /^\/firecrawl\/v2\/batch\/scrape$/,
+      run: (_m, body) => {
+        const id = randomUUID();
+        jobs.set(id, json(body).urls as string[]);
+        return { success: true, id, url: `${base}/firecrawl/v2/batch/scrape/${id}` };
+      },
+    },
+    {
+      method: "GET",
+      path: /^\/firecrawl\/v2\/batch\/scrape\/([\w-]+)$/,
+      run: ([, id]) => {
+        const urls = jobs.get(id!) ?? [];
+        return {
+          success: true,
+          status: "completed",
+          completed: urls.length,
+          total: urls.length,
+          creditsUsed: urls.length,
+          expiresAt: new Date().toISOString(),
+          next: null,
+          data: urls.map(document),
+        };
+      },
+    },
+  ];
+
+  // Sentry
+  const issues = new Map<string, { id: string; title: string; auditIds: Set<string> }>();
+  const events = new Map<string, { issue: string; polls: number }>();
+  const sentry: Handler[] = [
+    {
+      method: "POST",
+      path: /^\/api\/1\/envelope\/$/,
+      run: (_m, body, request) => {
+        const text = (request.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body).toString("utf8");
+        for (const line of text.split("\n")) {
+          const item = line.startsWith("{") ? (JSON.parse(line) as Json) : {};
+          const tags = item.tags as Record<string, string> | undefined;
+          if (!item.event_id || !tags?.audit_id) continue;
+          log.sentryEvents++;
+          const key = createHash("md5").update(JSON.stringify(item.fingerprint)).digest("hex");
+          const exception = (item.exception as { values: { type: string; value: string }[] }).values[0]!;
+          const issue = issues.get(key) ?? {
+            id: String(4000 + issues.size),
+            title: `${exception.type}: ${exception.value}`,
+            auditIds: new Set(),
+          };
+          issue.auditIds.add(tags.audit_id);
+          issues.set(key, issue);
+          events.set(item.event_id as string, { issue: issue.id, polls: 0 });
+        }
+        return {};
+      },
+    },
+    {
+      method: "GET",
+      path: /^\/api\/0\/organizations\/[\w-]+\/eventids\/(\w+)\/$/,
+      run: ([, id]) => {
+        const event = events.get(id!);
+        // Real Sentry needs a moment before an event has a group.
+        return event && event.polls++ > 0 ? { groupId: event.issue, eventId: id } : null;
+      },
+    },
+    {
+      method: "GET",
+      path: /^\/api\/0\/organizations\/[\w-]+\/issues\/$/,
+      run: (_m, _b, request) => {
+        const query = new URL(request.url!, base).searchParams.get("query") ?? "";
+        const auditId = /audit_id:(\w+)/.exec(query)?.[1];
+        return [...issues.values()]
+          .filter((issue) => auditId && issue.auditIds.has(auditId))
+          .map(({ id, title }) => ({ id, title, permalink: `https://sentry.example/issues/${id}/`, count: "1" }));
+      },
+    },
+  ];
+
+  // Daytona
+  const snapshots = new Map<string, Json>();
+  const sandboxes = new Map<string, Json>();
+  const env = { ...process.env, PLAYWRIGHT_TRACE: "off" };
+  const toolbox = (path: string) => new RegExp(`^/daytona/toolbox/[\\w-]+${path}$`);
+  const daytona: Handler[] = [
+    { method: "GET", path: /^\/daytona\/api\/snapshots\/([\w.-]+)$/, run: ([, name]) => snapshots.get(name!) ?? null },
+    {
+      method: "POST",
+      path: /^\/daytona\/api\/snapshots$/,
+      run: (_m, body) => {
+        const { name, buildInfo } = json(body) as { name: string; buildInfo?: { dockerfileContent: string } };
+        if (!buildInfo?.dockerfileContent.includes("mcr.microsoft.com/playwright"))
+          throw new Error("unexpected snapshot");
+        const snapshot = { id: randomUUID(), name, state: "active" };
+        snapshots.set(name, snapshot);
+        log.snapshotsBuilt++;
+        return snapshot;
+      },
+    },
+    {
+      method: "POST",
+      path: /^\/daytona\/api\/sandbox$/,
+      run: (_m, body) => {
+        const { snapshot, labels } = json(body);
+        if (!snapshots.has(snapshot as string)) return null;
+        const id = randomUUID();
+        rmSync(HOME, { recursive: true, force: true });
+        mkdirSync(HOME, { recursive: true });
+        symlinkSync(resolve("node_modules"), `${HOME}/node_modules`);
+        const sandbox = {
+          id,
+          state: "started",
+          labels,
+          toolboxProxyUrl: `${base}/daytona/toolbox`,
+          cpu: 2,
+          memory: 4,
+          disk: 8,
+        };
+        sandboxes.set(id, sandbox);
+        log.sandboxesCreated.push(id);
+        return sandbox;
+      },
+    },
+    { method: "GET", path: /^\/daytona\/api\/sandbox\/([\w-]+)$/, run: ([, id]) => sandboxes.get(id!) ?? null },
+    {
+      method: "DELETE",
+      path: /^\/daytona\/api\/sandbox\/([\w-]+)$/,
+      run: ([, id]) => {
+        const sandbox = sandboxes.get(id!);
+        if (!sandbox) return null;
+        sandboxes.delete(id!);
+        log.sandboxesDeleted.push(id!);
+        if (existsSync(`${HOME}/run/app.pid`)) {
+          try {
+            process.kill(-Number(readFileSync(`${HOME}/run/app.pid`, "utf8")), "SIGKILL");
+          } catch {
+            // It had already stopped.
+          }
+        }
+        return { ...sandbox, state: "destroyed" };
+      },
+    },
+    {
+      method: "POST",
+      path: toolbox("/process/execute"),
+      run: (_m, body) =>
+        new Promise((done) => {
+          const { command, timeout } = json(body) as { command: string; timeout?: number };
+          execFile(
+            "sh",
+            ["-c", command],
+            { cwd: HOME, env, timeout: (timeout ?? 60) * 1000, maxBuffer: 1e8 },
+            (error, stdout, stderr) => {
+              done({
+                exitCode: error ? (typeof error.code === "number" ? error.code : 1) : 0,
+                result: stdout + stderr,
+              });
+            },
+          );
+        }),
+    },
+    { method: "POST", path: toolbox("/process/session"), run: () => ({}) },
+    { method: "DELETE", path: toolbox("/process/session/[\\w-]+"), run: () => ({}) },
+    {
+      method: "POST",
+      path: toolbox("/process/session/[\\w-]+/exec"),
+      run: (_m, body) => {
+        spawn("sh", ["-c", json(body).command as string], { cwd: HOME, env, stdio: "ignore", detached: true }).unref();
+        return { cmdId: randomUUID() };
+      },
+    },
+    {
+      method: "POST",
+      path: toolbox("/files/(?:bulk-upload|upload-v2|upload)"),
+      run: async (_m, body, request) => {
+        const form = await new Response(new Uint8Array(body), {
+          headers: { "content-type": request.headers["content-type"]! },
+        }).formData();
+        for (const [name, value] of form) {
+          if (typeof value === "string") continue;
+          const path =
+            (form.get(name.replace(/file$/, "path")) as string | null) ??
+            new URL(request.url!, base).searchParams.get("path") ??
+            value.name;
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, Buffer.from(await value.arrayBuffer()));
+        }
+        return {};
+      },
+    },
+    {
+      method: "POST",
+      path: toolbox("/files/bulk-download"),
+      run: (_m, body, _request, response) => {
+        const boundary = `b${randomUUID()}`;
+        const parts: Buffer[] = [];
+        for (const path of json(body).paths as string[]) {
+          const exists = existsSync(path);
+          const content = exists ? readFileSync(path) : Buffer.from("no such file");
+          parts.push(
+            Buffer.from(
+              `--${boundary}\r\nContent-Disposition: form-data; name="${exists ? "file" : "error"}"; filename="${path}"\r\nContent-Type: application/octet-stream\r\nContent-Length: ${content.length}\r\n\r\n`,
+            ),
+            content,
+            Buffer.from("\r\n"),
+          );
+        }
+        response.writeHead(200, { "content-type": `multipart/form-data; boundary=${boundary}` });
+        response.end(Buffer.concat([...parts, Buffer.from(`--${boundary}--\r\n`)]));
+        return undefined;
+      },
+    },
+    {
+      method: "POST",
+      path: toolbox("/git/clone"),
+      run: (_m, body) => {
+        const { url, path } = json(body) as { url: string; path: string };
+        if (!url.startsWith("https://github.com/anneal-fixture/")) return null;
+        const source = makeRepo();
+        cpSync(source, path, { recursive: true });
+        rmSync(source, { recursive: true });
+        return {};
+      },
+    },
+  ];
+
+  // Anthropic
+  const anthropic: Handler[] = [
+    {
+      method: "POST",
+      path: /^\/anthropic\/v1\/messages/,
+      run: (_m, body, _request, response) => {
+        log.llmCalls++;
+        const { messages, output_config, stream } = json(body) as {
+          messages: { role: string; content: unknown }[];
+          output_config?: { format?: { type: string } };
+          stream?: boolean;
+        };
+        if (!stream || output_config?.format?.type !== "json_schema") throw new Error("unexpected request shape");
+        const fix = nextFix(
+          JSON.stringify(messages[0]!.content),
+          messages.filter((m) => m.role === "assistant").length,
+        );
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        const send = (event: Json) =>
+          response.write(`event: ${event.type as string}\ndata: ${JSON.stringify(event)}\n\n`);
+        send({
+          type: "message_start",
+          message: {
+            id: "msg_1",
+            type: "message",
+            role: "assistant",
+            model: "stub",
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 4000, output_tokens: 1 },
+          },
+        });
+        if (fix) {
+          send({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+          send({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: JSON.stringify(fix) } });
+          send({ type: "content_block_stop", index: 0 });
+        }
+        send({
+          type: "message_delta",
+          delta: { stop_reason: fix ? "end_turn" : "refusal", stop_sequence: null },
+          usage: { output_tokens: 600 },
+        });
+        send({ type: "message_stop" });
+        response.end();
+        return undefined;
+      },
+    },
+  ];
+
+  const handlers = [...firecrawl, ...sentry, ...daytona, ...anthropic];
+  const server = http.createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      void (async () => {
+        const { pathname } = new URL(request.url!, base);
+        const handler = handlers.find((h) => h.method === request.method && h.path.test(pathname));
+        try {
+          if (!handler) throw new Error("no such endpoint in the harness");
+          const result = await handler.run([...handler.path.exec(pathname)!], Buffer.concat(chunks), request, response);
+          if (result === undefined) return;
+          response.writeHead(result === null ? 404 : 200, { "content-type": "application/json" });
+          response.end(JSON.stringify(result ?? { message: "not found", statusCode: 404 }));
+        } catch (error) {
+          console.error(`harness: ${request.method} ${pathname}:`, error);
+          response
+            .writeHead(500, { "content-type": "application/json" })
+            .end(JSON.stringify({ message: String(error) }));
+        }
+      })();
+    });
+  });
+  await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+  return { log, close: () => server.close() };
+}

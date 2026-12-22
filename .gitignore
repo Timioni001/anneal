@@ -1,0 +1,10 @@
+node_modules
+dist
+.env.local
+.env
+.convex
+coverage
+test-results
+playwright-report
+*.tsbuildinfo
+.lighthouse

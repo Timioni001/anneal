@@ -1,0 +1,167 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+import {
+  vCategory,
+  vComparison,
+  vEvidence,
+  vHealStatus,
+  vLevel,
+  vMode,
+  vProbeStatus,
+  vRecheck,
+  vRouteSource,
+  vSeverity,
+  vSeverityCounts,
+  vStatus,
+  vVerification,
+} from "./validators";
+
+export default defineSchema({
+  sites: defineTable({
+    url: v.string(),
+    normalizedOrigin: v.string(),
+    repoUrl: v.optional(v.string()),
+    userSentry: v.optional(v.object({ org: v.string(), project: v.string(), tokenRef: v.id("credentials") })),
+    ownerVerified: v.boolean(),
+    verificationToken: v.string(),
+    verificationStatus: vVerification,
+    verificationMessage: v.optional(v.string()),
+    lastScore: v.optional(v.number()),
+    recheckSchedule: v.optional(vRecheck),
+    /** Anonymous id of the browser that added the site. It works like a password, so no query returns it. */
+    clientId: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_client_origin", ["clientId", "normalizedOrigin"])
+    .index("by_recheck", ["recheckSchedule"]),
+
+  /** Sentry tokens users link. Only internal functions read this table. */
+  credentials: defineTable({ siteId: v.id("sites"), token: v.string() }).index("by_site", ["siteId"]),
+
+  audits: defineTable({
+    siteId: v.id("sites"),
+    siteUrl: v.string(),
+    /** Where the site ended up after redirects. Everything is measured against this. */
+    origin: v.string(),
+    repoUrl: v.optional(v.string()),
+    mode: vMode,
+    trigger: v.union(v.literal("manual"), v.literal("scheduled")),
+    status: vStatus,
+    score: v.optional(v.number()),
+    shareSlug: v.string(),
+    error: v.optional(v.string()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+    workflowId: v.optional(v.string()),
+    pagesFound: v.number(),
+    pagesProbed: v.number(),
+    findingCounts: vSeverityCounts,
+    verifiedCount: v.number(),
+    comparison: v.optional(vComparison),
+    /** Raw probe output, kept between phases and deleted when the audit ends. */
+    rawStorageId: v.optional(v.id("_storage")),
+    robotsTxt: v.optional(v.string()),
+    llmTokensUsed: v.number(),
+    heal: v.optional(
+      v.object({
+        sandboxId: v.string(),
+        baseUrl: v.string(),
+        start: v.string(),
+        test: v.union(v.string(), v.null()),
+        baseline: v.union(v.literal("pass"), v.literal("fail"), v.literal("none")),
+        deadline: v.number(),
+      }),
+    ),
+  })
+    .index("by_slug", ["shareSlug"])
+    .index("by_site", ["siteId", "startedAt"])
+    .index("by_site_status", ["siteId", "status", "startedAt"]),
+
+  routes: defineTable({
+    auditId: v.id("audits"),
+    url: v.string(),
+    path: v.string(),
+    statusCode: v.optional(v.number()),
+    title: v.optional(v.string()),
+    formsCount: v.number(),
+    source: vRouteSource,
+    rank: v.number(),
+    isKey: v.boolean(),
+    probeStatus: vProbeStatus,
+    problemCount: v.number(),
+    loadMs: v.optional(v.number()),
+    skipReason: v.optional(v.string()),
+    screenshotStorageId: v.optional(v.id("_storage")),
+    /** The user's own production issue on this page, when one led us here. */
+    userIssue: v.optional(v.object({ id: v.string(), title: v.string(), stackTrace: v.optional(v.string()) })),
+  })
+    .index("by_audit", ["auditId", "rank"])
+    .index("by_audit_url", ["auditId", "url"]),
+
+  steps: defineTable({
+    auditId: v.id("audits"),
+    phase: vStatus,
+    message: v.string(),
+    level: vLevel,
+    at: v.number(),
+  }).index("by_audit", ["auditId", "at"]),
+
+  findings: defineTable({
+    auditId: v.id("audits"),
+    siteId: v.id("sites"),
+    routeId: v.id("routes"),
+    findingKey: v.string(),
+    severity: vSeverity,
+    severityRank: v.number(),
+    category: vCategory,
+    summary: v.string(),
+    message: v.string(),
+    path: v.string(),
+    pageUrl: v.string(),
+    occurrences: v.number(),
+    thirdParty: v.boolean(),
+    evidence: vEvidence,
+    screenshotStorageId: v.optional(v.id("_storage")),
+    reproTest: v.string(),
+    sentryIssueId: v.optional(v.string()),
+    sentryPermalink: v.optional(v.string()),
+    stackTrace: v.optional(v.string()),
+    stackSource: v.optional(v.union(v.literal("probe"), v.literal("sentry"))),
+    patchDiff: v.optional(v.string()),
+    patchStorageId: v.optional(v.id("_storage")),
+    patchExplanation: v.optional(v.string()),
+    regressionTest: v.optional(v.string()),
+    verified: v.boolean(),
+    attempts: v.number(),
+    healStatus: v.optional(vHealStatus),
+    healNote: v.optional(v.string()),
+  }).index("by_audit", ["auditId", "severityRank"]),
+
+  regressions: defineTable({
+    siteId: v.id("sites"),
+    findingKey: v.string(),
+    summary: v.string(),
+    severity: vSeverity,
+    category: vCategory,
+    path: v.string(),
+    /** Page the bug was last seen on. Only an audit that opens it can call the bug fixed. */
+    pageUrl: v.string(),
+    firstSeenAuditId: v.id("audits"),
+    fixedInAuditId: v.optional(v.id("audits")),
+    reappearedInAuditId: v.optional(v.id("audits")),
+    updatedAt: v.number(),
+  })
+    .index("by_site", ["siteId", "updatedAt"])
+    .index("by_site_key", ["siteId", "findingKey"]),
+
+  /** Every sandbox we start, so a crash can never leave one running. */
+  sandboxes: defineTable({
+    auditId: v.id("audits"),
+    sandboxId: v.string(),
+    deleted: v.boolean(),
+    createdAt: v.number(),
+  })
+    .index("by_audit", ["auditId", "deleted"])
+    .index("by_sandbox", ["sandboxId"])
+    .index("by_deleted", ["deleted", "createdAt"]),
+});

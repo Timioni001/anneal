@@ -1,0 +1,91 @@
+"use node";
+import { v } from "convex/values";
+import { parseRobots } from "../../shared/robots";
+import { LIMITS, type PageResult } from "../../shared/types";
+import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import { internalAction } from "../_generated/server";
+import { runPhase } from "./errors";
+import { runProbe } from "./probeRunner";
+import { closeSandbox, openSandbox } from "./sandbox";
+
+function describePage(page: PageResult): string {
+  if (page.outcome === "skipped") return `Skipped ${page.path}. ${page.skipReason ?? "It could not be opened"}.`;
+  if (page.outcome === "ok")
+    return `${page.path} is healthy${page.loadMs ? ` (${(page.loadMs / 1000).toFixed(1)} s)` : ""}`;
+  const count = page.errors.length;
+  return `${page.path} has ${count} ${count === 1 ? "problem" : "problems"}`;
+}
+
+export const run = internalAction({
+  args: { auditId: v.id("audits") },
+  returns: v.null(),
+  handler: async (ctx, { auditId }) =>
+    runPhase(ctx, auditId, "probing", "The browser sandbox stopped working. Start the audit again.", async () => {
+      const { audit } = await ctx.runQuery(internal.pipeline.load, { auditId });
+      const routes = await ctx.runQuery(internal.pipeline.loadRoutes, { auditId });
+      const log = (message: string, level: "info" | "warn" = "info") =>
+        ctx.runMutation(internal.pipeline.log, { auditId, message, level });
+      await ctx.runMutation(internal.pipeline.setStatus, {
+        auditId,
+        status: "probing",
+        message: "Starting a Daytona sandbox",
+      });
+      const sandbox = await openSandbox(ctx, auditId, "probe");
+      try {
+        await log(
+          `Opening ${routes.length} ${routes.length === 1 ? "page" : "pages"} in Chromium, one a second, read-only`,
+        );
+        const output = await runProbe(
+          sandbox,
+          "probe",
+          {
+            origin: audit.origin,
+            urls: routes.map((route) => route.url),
+            readOnly: true,
+            allowHosts: [],
+            robots: parseRobots(audit.robotsTxt ?? ""),
+            maxMs: LIMITS.probePhaseMs,
+            maxLinkChecks: LIMITS.maxLinkChecks,
+          },
+          async (page, outDir) => {
+            let screenshotStorageId: Id<"_storage"> | undefined;
+            if (page.screenshot) {
+              const image = await sandbox.fs.downloadFile(`${outDir}/${page.screenshot}`).catch(() => null);
+              if (image)
+                screenshotStorageId = await ctx.storage.store(
+                  new Blob([new Uint8Array(image)], { type: "image/jpeg" }),
+                );
+            }
+            await ctx.runMutation(internal.pipeline.savePage, {
+              auditId,
+              url: page.url,
+              outcome: page.outcome,
+              message: describePage(page),
+              level: page.outcome === "ok" ? "info" : "warn",
+              problemCount: page.errors.length,
+              ...(page.status !== undefined ? { statusCode: page.status } : {}),
+              ...(page.title ? { title: page.title } : {}),
+              ...(page.loadMs !== undefined ? { loadMs: page.loadMs } : {}),
+              ...(page.skipReason ? { skipReason: page.skipReason } : {}),
+              ...(screenshotStorageId ? { screenshotStorageId } : {}),
+            });
+          },
+        );
+        if (output.linksChecked > 0) {
+          await log(
+            `Checked ${output.linksChecked} more linked ${output.linksChecked === 1 ? "page" : "pages"}. ${output.links.length === 0 ? "None are dead" : `${output.links.length} dead`}.`,
+            output.links.length > 0 ? "warn" : "info",
+          );
+        }
+        if (output.timedOut) await log("The 10-minute limit was reached, so some pages were not opened", "warn");
+        const blocked = output.pages.reduce((sum, page) => sum + page.blockedWrites, 0);
+        if (blocked > 0) await log(`Stopped ${blocked} requests that could have changed something on the site`);
+        const raw = await ctx.storage.store(new Blob([JSON.stringify(output)], { type: "application/json" }));
+        await ctx.runMutation(internal.pipeline.saveRaw, { auditId, rawStorageId: raw });
+      } finally {
+        await closeSandbox(ctx, sandbox.id);
+      }
+      return null;
+    }),
+});

@@ -1,0 +1,219 @@
+import rateLimiter from "@convex-dev/rate-limiter/test";
+import workflow from "@convex-dev/workflow/test";
+import { convexTest } from "convex-test";
+import { ConvexError } from "convex/values";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api, internal } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import schema from "../../convex/schema";
+
+// Node actions need the real services, so they stay out of these tests.
+const modules = import.meta.glob(["../../convex/**/*.ts", "!../../convex/node/**"]);
+const ME = "client-aaaaaaaaaaaaaaaaaaaa";
+const OTHER = "client-bbbbbbbbbbbbbbbbbbbb";
+const TOKEN = "sntrys_super_secret_token_value";
+
+function setup() {
+  const t = convexTest(schema, modules);
+  workflow.register(t);
+  rateLimiter.register(t);
+  return t;
+}
+type T = ReturnType<typeof setup>;
+const codeOf = async (work: Promise<unknown>): Promise<string> => {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof ConvexError) {
+      const data =
+        typeof error.data === "string"
+          ? (JSON.parse(error.data) as { code: string })
+          : (error.data as { code: string });
+      return data.code;
+    }
+    throw error;
+  }
+  return "no error";
+};
+const addSite = (t: T, clientId = ME, url = "https://example.com/start") =>
+  t.mutation(api.sites.createSite, { url, clientId });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+describe("sites", () => {
+  it("returns the same site for the same browser and origin", async () => {
+    const t = setup();
+    const first = await addSite(t);
+    expect(await addSite(t, ME, "example.com/other")).toBe(first);
+    expect(await addSite(t, OTHER)).not.toBe(first);
+    expect(await t.query(api.sites.listSites, { clientId: ME })).toHaveLength(1);
+  });
+  it.each(["http://localhost:3000", "http://169.254.169.254/latest", "ftp://e.com", "http://10.0.0.1", "nope"])(
+    "refuses %s",
+    async (url) => expect(await codeOf(addSite(setup(), ME, url))).toBe("bad_url"),
+  );
+  it("refuses a repo that is not on github.com", async () => {
+    const work = setup().mutation(api.sites.createSite, {
+      url: "https://e.com",
+      repoUrl: "https://gitlab.com/a/b",
+      clientId: ME,
+    });
+    expect(await codeOf(work)).toBe("bad_repo");
+  });
+  it("lets only the browser that added a site change it", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    const calls = [
+      t.mutation(api.sites.setRecheck, { siteId, schedule: "daily", clientId: OTHER }),
+      t.mutation(api.sites.requestVerification, { siteId, clientId: OTHER }),
+      t.mutation(api.sites.checkVerification, { siteId, clientId: OTHER }),
+      t.mutation(api.sites.linkSentry, { siteId, clientId: OTHER, sentry: null }),
+      t.mutation(api.audits.startAudit, { siteId, clientId: OTHER, mode: "watch" }),
+    ];
+    for (const call of calls) expect(await codeOf(call)).toBe("not_yours");
+  });
+  it("never returns a token or a client id", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    await t.mutation(api.sites.linkSentry, {
+      siteId,
+      clientId: ME,
+      sentry: { org: "Acme", project: "web", token: TOKEN },
+    });
+    const { token } = await t.mutation(api.sites.requestVerification, { siteId, clientId: ME });
+    const seen = JSON.stringify([
+      await t.query(api.sites.getSite, { siteId, clientId: ME }),
+      await t.query(api.sites.getSite, { siteId }),
+      await t.query(api.sites.listSites, { clientId: ME }),
+    ]);
+    expect(seen).toContain("acme");
+    for (const secret of [TOKEN, ME, token, "tokenRef"]) expect(seen).not.toContain(secret);
+    await t.mutation(api.sites.linkSentry, { siteId, clientId: ME, sentry: null });
+    expect(await t.run((ctx) => ctx.db.query("credentials").take(5))).toEqual([]);
+  });
+  it("limits how many sites one browser can add", async () => {
+    const t = setup();
+    for (let i = 0; i < 10; i++) await addSite(t, ME, `https://site${i}.com`);
+    expect(await codeOf(addSite(t, ME, "https://one-too-many.com"))).toBe("rate_limited");
+  });
+});
+
+describe("audits", () => {
+  it("returns the running audit instead of starting a second one", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    const first = await t.mutation(api.audits.startAudit, { siteId, clientId: ME, mode: "watch" });
+    expect(await t.mutation(api.audits.startAudit, { siteId, clientId: ME, mode: "watch" })).toEqual(first);
+    const bySlug = await t.query(api.audits.getAudit, { shareSlug: first.shareSlug });
+    expect(bySlug).toMatchObject({ _id: first.auditId, status: "queued" });
+  });
+  it("asks for a repo before Heal", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    expect(await codeOf(t.mutation(api.audits.startAudit, { siteId, clientId: ME, mode: "heal" }))).toBe("no_repo");
+  });
+});
+
+/** Writes one finished audit with the given bugs, on the pages it managed to open. */
+async function finishAudit(t: T, siteId: Id<"sites">, bugs: string[], opened: string[]): Promise<Id<"audits">> {
+  const auditId = await t.run((ctx) =>
+    ctx.db.insert("audits", {
+      siteId,
+      siteUrl: "https://example.com",
+      origin: "https://example.com",
+      mode: "watch",
+      trigger: "manual",
+      status: "grouping",
+      shareSlug: crypto.randomUUID(),
+      startedAt: Date.now(),
+      pagesFound: 0,
+      pagesProbed: 0,
+      findingCounts: { critical: 0, high: 0, medium: 0, low: 0 },
+      verifiedCount: 0,
+      llmTokensUsed: 0,
+    }),
+  );
+  const url = (bug: string) => `https://example.com/${bug}`;
+  await t.mutation(internal.pipeline.saveMap, {
+    auditId,
+    origin: "https://example.com",
+    robotsTxt: "",
+    routes: opened.map((bug) => ({
+      url: url(bug),
+      path: `/${bug}`,
+      formsCount: 0,
+      source: "firecrawl" as const,
+      isKey: false,
+    })),
+  });
+  for (const bug of opened) {
+    await t.mutation(internal.pipeline.savePage, {
+      auditId,
+      url: url(bug),
+      outcome: "ok",
+      message: "",
+      level: "info",
+      problemCount: 0,
+    });
+  }
+  await t.mutation(internal.pipeline.saveFindings, {
+    auditId,
+    findings: bugs.map((bug) => ({
+      routeUrl: url(bug),
+      findingKey: bug,
+      severity: "high" as const,
+      severityRank: 1,
+      category: "crash" as const,
+      summary: bug,
+      message: bug,
+      path: `/${bug}`,
+      occurrences: 1,
+      thirdParty: false,
+      evidence: { steps: [], consoleLines: [] },
+      reproTest: "",
+    })),
+  });
+  await t.mutation(internal.pipeline.finish, { auditId });
+  return auditId;
+}
+
+describe("regressions between audits", () => {
+  it("tracks a bug through fixed and back again", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    const state = async () => (await t.query(api.audits.getRegressions, { siteId })).map((row) => row.state);
+    const first = await finishAudit(t, siteId, ["a"], ["a"]);
+    expect((await t.query(api.audits.getAudit, { auditId: first }))?.comparison).toMatchObject({ added: 1, fixed: 0 });
+    expect(await t.query(api.sites.getSite, { siteId })).toMatchObject({ lastScore: 88 });
+    await finishAudit(t, siteId, [], ["a"]);
+    expect(await state()).toEqual(["fixed"]);
+    const third = await finishAudit(t, siteId, ["a"], ["a"]);
+    expect(await state()).toEqual(["reappeared"]);
+    expect((await t.query(api.audits.getAudit, { auditId: third }))?.comparison).toMatchObject({
+      reappeared: 1,
+      added: 0,
+    });
+  });
+  it("does not call a bug fixed until its page has been opened again", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    const state = async () => (await t.query(api.audits.getRegressions, { siteId })).map((row) => row.state);
+    await finishAudit(t, siteId, ["a"], ["a", "b"]);
+    await finishAudit(t, siteId, [], ["b"]);
+    expect(await state()).toEqual(["open"]);
+    // The audit in between had no trace of the bug. It still has to be remembered.
+    await finishAudit(t, siteId, [], ["a", "b"]);
+    expect(await state()).toEqual(["fixed"]);
+  });
+  it("puts everything in one report", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    const auditId = await finishAudit(t, siteId, ["a"], ["a"]);
+    const report = await t.action(api.reports.getAuditReport, { auditId });
+    expect(report.findings).toHaveLength(1);
+    expect(report.routes).toHaveLength(1);
+    expect(report.steps.length).toBeGreaterThan(1);
+  });
+});

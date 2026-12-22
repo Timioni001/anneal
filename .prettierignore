@@ -1,0 +1,7 @@
+dist
+convex/_generated
+shared/generated
+package-lock.json
+AGENTS.md
+CLAUDE.md
+convex/README.md
