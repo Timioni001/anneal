@@ -65,4 +65,6 @@ npx convex import --replace-all tests/ui/fixture.zip
 
 ## Put it online
 
-`npx convex deploy` publishes the backend. `npm run build` writes the interface to `dist/`, which any static host can serve. Set `VITE_CONVEX_URL` when you build, and have the host answer unknown paths with `index.html` so shared links open.
+`npm run deploy` publishes the backend and the interface together, at `https://<deployment>.convex.site`. It uses the Convex static hosting component.
+
+To host the interface somewhere else, run `npm run build` with `VITE_CONVEX_URL` set and serve `dist/`. Have the host answer unknown paths with `index.html` so shared links open.

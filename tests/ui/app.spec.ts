@@ -210,3 +210,14 @@ test("remembers the theme", async ({ page }) => {
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
+
+test("keeps shared pages out of search engines, and only those", async ({ page }) => {
+  const { audit, site, finding } = await findPaths(page);
+  const tag = page.locator('meta[name="robots"][content="noindex"]');
+  for (const path of [audit, site, finding]) {
+    await page.goto(path);
+    await expect(tag).toHaveCount(1);
+  }
+  await page.getByRole("link", { name: "New audit" }).first().click();
+  await expect(tag).toHaveCount(0);
+});
