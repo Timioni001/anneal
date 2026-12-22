@@ -1,4 +1,4 @@
-/** Runs the whole pipeline against local stand-ins: npm run test:pipeline -- [watch|heal|evolve] */
+/** Runs the whole pipeline against local stand-ins: npm run test:pipeline -- [watch|heal|evolve [react]] */
 import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,7 +82,11 @@ if (evolve) {
   if (reset.status !== 0) throw new Error(reset.stderr);
 }
 const args = evolve
-  ? ["tsx", "scripts/evolve-check.ts"]
+  ? [
+      "tsx",
+      "scripts/evolve-check.ts",
+      ...(process.argv.includes("react") ? ["https://github.com/anneal-fixture/react"] : []),
+    ]
   : ["tsx", "scripts/audit-check.ts", TARGET, ...(heal ? ["https://github.com/anneal-fixture/site"] : [])];
 const code = await new Promise<number>((done) => {
   spawn("npx", args, { env, stdio: "inherit" }).on("exit", (status) => done(status ?? 1));

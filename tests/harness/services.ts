@@ -337,10 +337,15 @@ export async function startServices(
     {
       method: "POST",
       path: toolbox("/git/clone"),
-      run: ([, id], body) => {
+      run: async ([, id], body) => {
         const { url, path } = json(body) as { url: string; path: string };
         if (!url.startsWith("https://github.com/anneal-fixture/")) return null;
-        const source = makeRepo();
+        const source = await makeRepo(
+          url
+            .split("/")
+            .pop()!
+            .replace(/\.git$/, ""),
+        );
         cpSync(source, real(id!, path), { recursive: true });
         rmSync(source, { recursive: true });
         return {};

@@ -113,11 +113,11 @@ export function planProduction(
   if (scripts.build) {
     const build = `${run} build`;
     if (start) return plan(build, start);
-    if (scripts.preview) return plan(build, `${run} preview`);
-    // Which folder it lands in shows only after the build.
+    // Which folder it lands in shows only after the build. Preview servers do not compress, and real hosts do.
+    const otherwise = scripts.preview ? `exec ${run} preview` : 'echo "The build left no index.html"; exit 1';
     return plan(
       build,
-      `for d in dist build out public _site dist/client; do [ -f $d/index.html ] && exec node ${staticServer} ./$d --app; done; echo "The build left no index.html"; exit 1`,
+      `for d in dist build out public _site dist/client; do [ -f $d/index.html ] && exec node ${staticServer} ./$d --app; done; ${otherwise}`,
     );
   }
   if (start) return plan(null, start);

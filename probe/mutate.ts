@@ -26,9 +26,14 @@ const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8", maxB
 const MARKUP = new Set([".html", ".jsx", ".tsx", ".vue", ".svelte", ".astro"]);
 const markup = tracked.filter((file) => MARKUP.has(extname(file)) && statSync(file).size < 400_000);
 
+/** Image services such as /_next/image carry the real file in "url". */
+const fileName = (src: string): string => {
+  const inner = /[?&]url=([^&]+)/.exec(src)?.[1];
+  return basename(decodeURIComponent((inner ? decodeURIComponent(inner) : src).split("?")[0]!));
+};
 /** Bundlers add a hash to file names, so "hero-3f2a1c9b.png" is still hero.png. */
 const same = (src: string, file: string): boolean => {
-  const name = basename(decodeURIComponent(src.split("?")[0]!));
+  const name = fileName(src);
   const ext = extname(file);
   const stem = basename(file, ext);
   return (
@@ -52,7 +57,7 @@ const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "
 const IMG = /<img\b(?:[^>{"']|"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\})*>/g;
 const addTo = (tag: string, attributes: string) =>
   tag.replace(/\s*\/?>$/, (end) => ` ${attributes}${end.trim() === "/>" ? " />" : ">"}`);
-const names = (tag: string, image: SeenImage) => tag.includes(basename(decodeURIComponent(image.src.split("?")[0]!)));
+const names = (tag: string, image: SeenImage) => tag.includes(fileName(image.src));
 
 async function shrink(): Promise<MutateOutput> {
   const quality = Math.round(82 - 26 * heat);

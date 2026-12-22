@@ -129,7 +129,7 @@ describe("production plan", () => {
       plan: { build: "npm run build", serve: "NODE_ENV=production npm run start" },
     });
     expect(plan(["package.json", "pnpm-lock.yaml"], { build: "vite build", preview: "vite preview" })).toMatchObject({
-      plan: { serve: "npx -y pnpm@10 run preview" },
+      plan: { serve: expect.stringMatching(/--app; done; exec npx -y pnpm@10 run preview$/) },
     });
   });
   it("serves plain HTML", () => {
