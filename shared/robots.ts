@@ -6,7 +6,7 @@ export interface RobotsRules {
   rules: Rule[];
 }
 
-export const ROBOTS_AGENT = "annealbot";
+const ROBOTS_AGENT = "annealbot";
 
 /** Parses robots.txt (RFC 9309). A group naming Anneal wins over the `*` group. */
 export function parseRobots(text: string, agent: string = ROBOTS_AGENT): RobotsRules {

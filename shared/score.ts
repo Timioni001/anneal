@@ -1,6 +1,6 @@
 import type { Severity } from "./types";
 
-export const SEVERITY_WEIGHT: Record<Severity, number> = {
+const SEVERITY_WEIGHT: Record<Severity, number> = {
   critical: 25,
   high: 12,
   medium: 5,

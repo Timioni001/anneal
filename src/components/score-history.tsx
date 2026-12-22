@@ -10,7 +10,7 @@ export interface ScorePoint {
 }
 const W = 640;
 const H = 200;
-const PAD = { left: 34, right: 14, top: 12, bottom: 12 };
+const PAD = { left: 8, right: 8, top: 12, bottom: 12 };
 
 /** One line, one axis. Points are links to their audit. The table below holds the same numbers. */
 export function ScoreHistory({ points }: { points: readonly ScorePoint[] }) {
@@ -37,56 +37,71 @@ export function ScoreHistory({ points }: { points: readonly ScorePoint[] }) {
           {scoreLabel(shown.score)}, {longDate(shown.at)}
         </span>
       </p>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        aria-hidden
-        className="mt-3 block w-full cursor-pointer touch-pan-y"
-        onPointerMove={(event) => setActive(nearest(event))}
-        onPointerLeave={() => setActive(null)}
-        onClick={(event) =>
-          navigate(`/a/${points[nearest(event as unknown as React.PointerEvent<SVGSVGElement>)]!.slug}`)
-        }
-      >
+      <div aria-hidden className="relative mt-3 pl-9">
         {[0, 50, 100].map((tick) => (
-          <g key={tick}>
-            <line x1={PAD.left} x2={W - PAD.right} y1={y(tick)} y2={y(tick)} className="stroke-line" strokeWidth={1} />
-            <text x={PAD.left - 8} y={y(tick) + 4} textAnchor="end" className="fill-ink-3 text-[12px] tabular-nums">
-              {tick}
-            </text>
-          </g>
+          <span
+            key={tick}
+            className="absolute left-0 w-7 -translate-y-1/2 text-right text-xs text-ink-3 tabular-nums"
+            style={{ top: `${(y(tick) / H) * 100}%` }}
+          >
+            {tick}
+          </span>
         ))}
-        {active !== null && (
-          <line
-            x1={x(active)}
-            x2={x(active)}
-            y1={PAD.top}
-            y2={H - PAD.bottom}
-            className="stroke-line-2"
-            strokeWidth={1}
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          aria-hidden
+          className="block w-full cursor-pointer touch-pan-y"
+          onPointerMove={(event) => setActive(nearest(event))}
+          onPointerLeave={() => setActive(null)}
+          onClick={(event) =>
+            navigate(`/a/${points[nearest(event as unknown as React.PointerEvent<SVGSVGElement>)]!.slug}`)
+          }
+        >
+          {[0, 50, 100].map((tick) => (
+            <line
+              key={tick}
+              x1={PAD.left}
+              x2={W - PAD.right}
+              y1={y(tick)}
+              y2={y(tick)}
+              className="stroke-line"
+              strokeWidth={1}
+            />
+          ))}
+          {active !== null && (
+            <line
+              x1={x(active)}
+              x2={x(active)}
+              y1={PAD.top}
+              y2={H - PAD.bottom}
+              className="stroke-line-2"
+              strokeWidth={1}
+            />
+          )}
+          <polyline
+            points={points.map((point, index) => `${x(index)},${y(point.score)}`).join(" ")}
+            fill="none"
+            className="stroke-ink"
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+            strokeLinejoin="round"
+            strokeLinecap="round"
           />
-        )}
-        <polyline
-          points={points.map((point, index) => `${x(index)},${y(point.score)}`).join(" ")}
-          fill="none"
-          className="stroke-ink"
-          strokeWidth={2}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        {points.map(
-          (point, index) =>
-            (points.length <= 14 || index === points.length - 1 || index === active) && (
-              <circle
-                key={point.id}
-                cx={x(index)}
-                cy={y(point.score)}
-                r={index === active ? 6 : 4.5}
-                strokeWidth={2}
-                className="fill-ink stroke-card"
-              />
-            ),
-        )}
-      </svg>
+          {points.map(
+            (point, index) =>
+              (points.length <= 14 || index === points.length - 1 || index === active) && (
+                <circle
+                  key={point.id}
+                  cx={x(index)}
+                  cy={y(point.score)}
+                  r={index === active ? 6 : 4.5}
+                  strokeWidth={2}
+                  className="fill-ink stroke-card"
+                />
+              ),
+          )}
+        </svg>
+      </div>
     </div>
   );
 }

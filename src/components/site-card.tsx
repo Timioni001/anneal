@@ -7,7 +7,7 @@ import { cx } from "./ui";
 
 export type PublicSite = NonNullable<FunctionReturnType<typeof api.sites.getSite>>;
 
-export const scoreFill = (score: number): string =>
+const scoreFill = (score: number): string =>
   score >= 80 ? "bg-steel-fill" : score >= 50 ? "bg-medium-fill" : "bg-critical-fill";
 
 export function SiteCard({ site }: { site: PublicSite }) {

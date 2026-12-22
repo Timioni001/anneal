@@ -162,7 +162,7 @@ export function Segmented<T extends string>({
       {options.map((option) => (
         <label
           key={option.value}
-          className="relative inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-full px-5 text-[0.9375rem] font-medium text-ink-2 transition-colors hover:text-ink has-checked:bg-ink has-checked:text-on-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
+          className="relative inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-full px-5 whitespace-nowrap text-[0.9375rem] font-medium text-ink-2 transition-colors hover:text-ink has-checked:bg-ink has-checked:text-on-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
         >
           <input
             type="radio"
@@ -306,7 +306,7 @@ export function CopyButton({
 }
 
 /** A code panel. Long lines scroll inside it, never the page. */
-export function Code({ label, children }: { label: string; children: ReactNode }) {
+function Code({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div
       role="region"

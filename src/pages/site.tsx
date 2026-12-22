@@ -62,10 +62,11 @@ function Bugs({ siteId }: { siteId: Id<"sites"> }) {
       </Empty>
     );
   const order = { reappeared: 0, open: 1, fixed: 2 };
+  const worst = { critical: 0, high: 1, medium: 2, low: 3 };
   return (
     <ul className="divide-y divide-line">
       {[...bugs]
-        .sort((a, b) => order[a.state] - order[b.state])
+        .sort((a, b) => order[a.state] - order[b.state] || worst[a.severity] - worst[b.severity])
         .map((bug) => (
           <li key={bug._id} className="flex items-center gap-4 py-4">
             <CategoryIcon category={bug.category} />
@@ -165,7 +166,7 @@ export default function Site({ siteId: raw }: { siteId: string }) {
           ) : (
             <div className="space-y-4">
               {points.length > 0 && (
-                <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+                <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr] lg:items-start">
                   <Card>
                     <h2 className="mb-2 text-heading">Score</h2>
                     {points.length > 1 ? (

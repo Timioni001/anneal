@@ -1,4 +1,4 @@
-export interface RepoPlan {
+interface RepoPlan {
   manager: "npm" | "pnpm" | "yarn" | "bun" | "none";
   /** Commands run once, in order. Each entry may fall back with `||`. */
   install: string | null;

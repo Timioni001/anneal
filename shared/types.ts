@@ -57,7 +57,7 @@ export type RawErrorKind =
   | "mixed_content"
   | "slow";
 
-export interface HttpExchange {
+interface HttpExchange {
   method: string;
   url: string;
   status?: number;

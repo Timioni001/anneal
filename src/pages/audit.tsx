@@ -283,7 +283,7 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
           )}
         </TabPanel>
       </div>
-      <aside className="order-1 space-y-4 lg:order-2">
+      <aside className={cx("space-y-4 lg:order-2", running ? "order-1" : "order-3")}>
         <Card>
           <div className="mb-4 flex items-baseline justify-between">
             <h2 className="text-heading">Pages</h2>

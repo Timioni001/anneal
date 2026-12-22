@@ -1,0 +1,58 @@
+# API
+
+Call these with any Convex client. Types come from `convex/_generated/api`.
+
+`clientId` is a random string of 20 to 64 letters, digits, `-` or `_` that you create once per browser and keep. It is what allows changes to a site, so treat it like a password. No function returns it.
+
+Errors meant for people are thrown as `ConvexError` with `data: { code, message }`. Codes: `bad_url`, `bad_repo`, `bad_client`, `bad_sentry`, `not_yours`, `no_repo`, `not_found`, `rate_limited`.
+
+## Mutations
+
+| Function                    | Arguments                                                       | Returns                                                                                        |
+| --------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `sites.createSite`          | `url`, `repoUrl?`, `clientId`                                   | Site id. The same origin and client return the same site, and update its repo if one is given. |
+| `audits.startAudit`         | `siteId`, `mode: "watch" \| "heal"`, `clientId`                 | `{ auditId, shareSlug }`. If the site has an audit running, returns that one.                  |
+| `sites.setRecheck`          | `siteId`, `schedule: "off" \| "daily"`, `clientId`              | `null`                                                                                         |
+| `sites.requestVerification` | `siteId`, `clientId`                                            | `{ token, metaTag, fileUrl, fileContents }`. Publish either the tag or the file.               |
+| `sites.checkVerification`   | `siteId`, `clientId`                                            | `null`. The result arrives in `verificationStatus` on `getSite`.                               |
+| `sites.linkSentry`          | `siteId`, `clientId`, `sentry: { org, project, token } \| null` | `null`. Passing `null` unlinks and deletes the token.                                          |
+
+## Queries
+
+All of them update live when you subscribe.
+
+| Function                | Arguments                                              | Returns                                                                      |
+| ----------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `audits.getAudit`       | `auditId?` or `shareSlug?`                             | The audit, or `null`                                                         |
+| `audits.listSteps`      | `auditId`, `order?: "asc" \| "desc"`, `paginationOpts` | A page of log lines in time order                                            |
+| `audits.listRoutes`     | `auditId`                                              | Up to 40 pages in the order they are opened                                  |
+| `audits.listFindings`   | `auditId`                                              | Up to 100 findings, worst first, without traces or patches                   |
+| `audits.getFinding`     | `findingId`                                            | One finding with evidence, screenshot URL, tests, trace and patch, or `null` |
+| `audits.listAudits`     | `siteId`, `limit?` (30, at most 100)                   | The site's audits, newest first                                              |
+| `audits.getRegressions` | `siteId`                                               | Up to 100 bugs with `state: "open" \| "fixed" \| "reappeared"`               |
+| `sites.getSite`         | `siteId`, `clientId?`                                  | The site, or `null`. `canManage` says whether this client may change it.     |
+| `sites.listSites`       | `clientId`                                             | Sites this client added, newest first                                        |
+
+## Actions
+
+| Function                      | Arguments   | Returns                                                    |
+| ----------------------------- | ----------- | ---------------------------------------------------------- |
+| `reports.getPatchDownloadUrl` | `findingId` | A URL for the patch file, or `null`                        |
+| `reports.getAuditReport`      | `auditId`   | The audit with its pages, findings and steps in one object |
+
+## Values
+
+- **Audit status:** `queued`, `mapping`, `probing`, `grouping`, `healing`, `done`, `failed`. A failed audit explains itself in `error`.
+- **Severity:** `critical`, `high`, `medium`, `low`.
+- **Category:** `crash`, `network`, `broken_link`, `broken_asset`, `slow`, `mixed_content`, `api_error`.
+- **Heal status:** `pending` (not attempted), `reproduced`, `not_reproduced`, `patched` (the bug is gone but the fix is not verified), `verified`, `failed`. `healNote` says why.
+
+## Example
+
+```ts
+const siteId = await client.mutation(api.sites.createSite, { url: "https://example.com", clientId });
+const { auditId, shareSlug } = await client.mutation(api.audits.startAudit, { siteId, mode: "watch", clientId });
+
+const audit = useQuery(api.audits.getAudit, { shareSlug });
+const findings = useQuery(api.audits.listFindings, { auditId });
+```

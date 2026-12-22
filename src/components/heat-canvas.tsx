@@ -57,6 +57,13 @@ function compile(gl: WebGLRenderingContext): WebGLProgram | null {
   return gl.getProgramParameter(program, gl.LINK_STATUS) ? program : null;
 }
 
+/** Some browsers do not report software rendering through the context flag, but name it here. */
+function isSoftware(gl: WebGLRenderingContext): boolean {
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  const name: unknown = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  return /swiftshader|llvmpipe|software/i.test(String(name));
+}
+
 /** Slow molten metal. `heat` runs from 0 (cooled steel) to 1 (molten). Purely decorative. */
 export function HeatCanvas({ heat, className = "" }: { heat: number; className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -73,9 +80,16 @@ export function HeatCanvas({ heat, className = "" }: { heat: number; className?:
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let stop = () => {};
     const begin = () => {
-      const gl = canvas.getContext("webgl", { antialias: false, alpha: false, powerPreference: "low-power" });
-      const program = gl && compile(gl);
-      if (!gl || !program) return;
+      // Without a GPU the browser would draw this on the main thread. The CSS glow underneath stays instead.
+      const gl = canvas.getContext("webgl", {
+        antialias: false,
+        alpha: false,
+        powerPreference: "low-power",
+        failIfMajorPerformanceCaveat: true,
+      });
+      if (!gl || isSoftware(gl)) return;
+      const program = compile(gl);
+      if (!program) return;
       gl.useProgram(program);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -91,7 +105,7 @@ export function HeatCanvas({ heat, className = "" }: { heat: number; className?:
       let elapsed = 40;
       let current = target.current;
       let visible = true;
-      // Without a GPU each frame costs real CPU time. After a few slow ones, keep a still image.
+      // On a weak GPU, keep a still image after a few slow frames.
       let slow = 0;
       let frozen = still;
 
