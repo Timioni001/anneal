@@ -83,6 +83,7 @@ export const startAudit = mutation({
     const latest = await latestAudit(ctx, siteId);
     if (isRunning(latest)) return { auditId: latest._id, shareSlug: latest.shareSlug };
     await enforceLimit(ctx, mode === "heal" ? "healPerClient" : "watchPerClient", clientId);
+    if (mode === "heal") await enforceLimit(ctx, "healGlobal");
     await enforceLimit(ctx, "auditsGlobal");
     return await queueAudit(ctx, site, mode, "manual");
   },

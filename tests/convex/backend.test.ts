@@ -1,3 +1,4 @@
+import { LIMITS } from "../../shared/types";
 import rateLimiter from "@convex-dev/rate-limiter/test";
 import workflow from "@convex-dev/workflow/test";
 import { convexTest } from "convex-test";
@@ -354,5 +355,21 @@ describe("security findings", () => {
     expect(await state()).toBe("open");
     await leaky(t, siteId, true, []);
     expect(await state()).toBe("fixed");
+  });
+});
+
+describe("patch budget", () => {
+  it("is shared by everyone, so strangers cannot run up the bill", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    const auditId = await finishAudit(t, siteId, ["a"], []);
+    const other = await finishAudit(t, siteId, ["a"], []);
+    const left = (id: Id<"audits">) => t.query(internal.pipeline.patchBudget, { auditId: id });
+    expect(await left(auditId)).toBe(LIMITS.llmTokensPerAudit);
+    await t.mutation(internal.pipeline.addTokens, { auditId, tokens: 50_000 });
+    expect(await left(auditId)).toBe(LIMITS.llmTokensPerAudit - 50_000);
+    expect(await left(other)).toBe(LIMITS.llmTokensPerAudit);
+    await t.mutation(internal.pipeline.addTokens, { auditId, tokens: LIMITS.llmTokensPerDay });
+    expect(await left(other)).toBe(0);
   });
 });

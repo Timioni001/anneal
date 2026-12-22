@@ -1,5 +1,5 @@
 /**
- * Local stand-ins for Firecrawl, Daytona, Sentry and AssemblyAI. They speak the same
+ * Local stand-ins for Firecrawl, Daytona, Sentry and Anthropic. They speak the same
  * HTTP as the real services, so the real SDKs and the whole pipeline run against
  * them without keys. They check Anneal's code. They do not check the services.
  *
@@ -295,36 +295,59 @@ export async function startServices(
     },
   ];
 
-  // AssemblyAI LLM Gateway
-  const assembly: Handler[] = [
+  // Anthropic
+  const anthropic: Handler[] = [
     {
       method: "POST",
-      path: /^\/assemblyai\/v1\/chat\/completions$/,
-      run: (_m, body, request) => {
+      path: /^\/anthropic\/v1\/messages/,
+      run: (_m, body, _request, response) => {
         log.llmCalls++;
-        const { messages, response_format, max_tokens } = json(body) as {
-          messages: { role: string; content: string }[];
-          response_format?: { type: string; json_schema: { strict: boolean } };
-          max_tokens?: number;
+        const { messages, output_config, stream, fallbacks } = json(body) as {
+          messages: { role: string; content: unknown }[];
+          output_config?: { format?: { type: string } };
+          stream?: boolean;
+          fallbacks?: string;
         };
-        if (response_format?.type !== "json_schema" || !max_tokens || request.headers.authorization !== "local")
+        if (!stream || fallbacks !== "default" || output_config?.format?.type !== "json_schema")
           throw new Error("unexpected request shape");
-        const fix = nextFix(messages[1]!.content, messages.filter((m) => m.role === "assistant").length);
-        return {
-          request_id: "local",
-          choices: [
-            {
-              message: { role: "assistant", content: fix ? JSON.stringify(fix) : "" },
-              finish_reason: fix ? "stop" : "content_filter",
-            },
-          ],
-          usage: { input_tokens: 4000, output_tokens: 600, total_tokens: 4600 },
-        };
+        const fix = nextFix(
+          JSON.stringify(messages[0]!.content),
+          messages.filter((m) => m.role === "assistant").length,
+        );
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        const send = (event: Json) =>
+          response.write(`event: ${event.type as string}\ndata: ${JSON.stringify(event)}\n\n`);
+        send({
+          type: "message_start",
+          message: {
+            id: "msg_1",
+            type: "message",
+            role: "assistant",
+            model: "stub",
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 4000, output_tokens: 1 },
+          },
+        });
+        if (fix) {
+          send({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+          send({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: JSON.stringify(fix) } });
+          send({ type: "content_block_stop", index: 0 });
+        }
+        send({
+          type: "message_delta",
+          delta: { stop_reason: fix ? "end_turn" : "refusal", stop_sequence: null },
+          usage: { output_tokens: 600 },
+        });
+        send({ type: "message_stop" });
+        response.end();
+        return undefined;
       },
     },
   ];
 
-  const handlers = [...firecrawl, ...sentry, ...daytona, ...assembly];
+  const handlers = [...firecrawl, ...sentry, ...daytona, ...anthropic];
   const server = http.createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));

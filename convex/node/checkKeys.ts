@@ -29,7 +29,7 @@ const CHECKS: Record<string, () => Promise<string>> = {
     await searchIssues(requireEnv("SENTRY_ORG"), requireEnv("SENTRY_AUTH_TOKEN"), `project:${project}`, "date", 1);
     return "works";
   },
-  async assemblyai() {
+  async anthropic() {
     let tokens = 0;
     const chat = new FixConversation(20_000, async (spent) => (tokens += spent));
     const answer = await chat.ask(

@@ -7,6 +7,7 @@ import { LIMITS, type Severity } from "../shared/types";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { patchTokensLeft, spendPatchTokens } from "./limits";
 import {
   vCategory,
   vEvidence,
@@ -464,7 +465,18 @@ export const addTokens = internalMutation({
   handler: async (ctx, { auditId, tokens }) => {
     const audit = await ctx.db.get("audits", auditId);
     if (audit) await ctx.db.patch("audits", auditId, { llmTokensUsed: audit.llmTokensUsed + tokens });
+    await spendPatchTokens(ctx, tokens);
     return null;
+  },
+});
+
+/** What this audit may still spend on patches: its own budget, or what is left for everyone today. */
+export const patchBudget = internalQuery({
+  args: { auditId: v.id("audits") },
+  returns: v.number(),
+  handler: async (ctx, { auditId }) => {
+    const used = (await ctx.db.get("audits", auditId))?.llmTokensUsed ?? 0;
+    return Math.min(LIMITS.llmTokensPerAudit - used, await patchTokensLeft(ctx));
   },
 });
 

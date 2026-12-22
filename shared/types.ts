@@ -50,7 +50,9 @@ export const LIMITS = {
   maxHealFindings: 5,
   maxPatchAttempts: 3,
   maxFindings: 100,
-  llmTokensPerAudit: 250_000,
+  llmTokensPerAudit: 120_000,
+  /** Everyone together. The site is public and one account pays for the patches. */
+  llmTokensPerDay: 300_000,
   slowPageMs: 6000,
   maxErrorsPerPage: 25,
   /** Answers asked for again to see whether other sites may read them. */

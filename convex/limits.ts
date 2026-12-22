@@ -1,6 +1,7 @@
-import { HOUR, RateLimiter } from "@convex-dev/rate-limiter";
+import { LIMITS } from "../shared/types";
+import { calculateRateLimit, HOUR, RateLimiter } from "@convex-dev/rate-limiter";
 import { components } from "./_generated/api";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { userError } from "./access";
 
 const limiter = new RateLimiter(components.rateLimiter, {
@@ -8,10 +9,13 @@ const limiter = new RateLimiter(components.rateLimiter, {
   watchPerClient: { kind: "token bucket", rate: 6, period: HOUR, capacity: 4 },
   healPerClient: { kind: "token bucket", rate: 3, period: HOUR, capacity: 2 },
   auditsGlobal: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
+  // Few at once, so the check against the daily total cannot be outrun.
+  healGlobal: { kind: "token bucket", rate: 1, period: HOUR, capacity: 6 },
+  patchTokens: { kind: "token bucket", rate: LIMITS.llmTokensPerDay, period: 24 * HOUR },
   verify: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
 });
 
-type LimitName = "createSite" | "watchPerClient" | "healPerClient" | "auditsGlobal" | "verify";
+type LimitName = "createSite" | "watchPerClient" | "healPerClient" | "auditsGlobal" | "healGlobal" | "verify";
 
 export async function enforceLimit(ctx: MutationCtx, name: LimitName, key?: string): Promise<void> {
   const { ok, retryAfter } = await limiter.limit(ctx, name, key === undefined ? {} : { key });
@@ -20,8 +24,19 @@ export async function enforceLimit(ctx: MutationCtx, name: LimitName, key?: stri
   const wait = `${minutes} minute${minutes === 1 ? "" : "s"}`;
   throw userError(
     "rate_limited",
-    name === "auditsGlobal"
-      ? `Anneal is running as many audits as it can. Try again in ${wait}.`
+    name === "auditsGlobal" || name === "healGlobal"
+      ? `Anneal is running as many ${name === "healGlobal" ? "Heal audits" : "audits"} as it can. Try again in ${wait}.`
       : `You have reached the limit for now. Try again in ${wait}.`,
   );
+}
+
+/** How many tokens everyone together may still spend on patches today. */
+export async function patchTokensLeft(ctx: QueryCtx): Promise<number> {
+  const { value, ts, config } = await limiter.getValue(ctx, "patchTokens");
+  return Math.max(0, calculateRateLimit({ value, ts }, config, Date.now(), 0).value);
+}
+
+/** Counts what a patch cost, also when it went over. */
+export async function spendPatchTokens(ctx: MutationCtx, tokens: number): Promise<void> {
+  await limiter.limit(ctx, "patchTokens", { count: Math.min(tokens, LIMITS.llmTokensPerDay), reserve: true });
 }

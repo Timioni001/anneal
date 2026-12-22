@@ -445,7 +445,8 @@ async function heal(ctx: ActionCtx, auditId: Id<"audits">, findingId: Id<"findin
 
   const stack = (await localStack(sandbox, finding, baseUrl)) ?? finding.stackTrace;
   const context = await gatherContext(sandbox, finding, stack);
-  const conversation = new FixConversation(LIMITS.llmTokensPerAudit - audit.llmTokensUsed, (tokens) =>
+  const budget = await ctx.runQuery(internal.pipeline.patchBudget, { auditId });
+  const conversation = new FixConversation(budget, (tokens) =>
     ctx.runMutation(internal.pipeline.addTokens, { auditId, tokens }),
   );
   let prompt = [

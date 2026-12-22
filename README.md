@@ -23,17 +23,17 @@ npm run dev           # in a second terminal: the interface on http://localhost:
 
 Set these on the Convex deployment, not in a local file, with `npx convex env set NAME`:
 
-| Name                      | What it is                                                          |
-| ------------------------- | ------------------------------------------------------------------- |
-| `FIRECRAWL_API_KEY`       | Firecrawl API key                                                   |
-| `DAYTONA_API_KEY`         | Daytona API key that can write and delete snapshots and sandboxes   |
-| `SENTRY_DSN`              | DSN of the Sentry project that receives findings                    |
-| `SENTRY_AUTH_TOKEN`       | Sentry token with `org:read` and `event:read`                       |
-| `SENTRY_ORG`              | Slug of your Sentry org                                             |
-| `SENTRY_FINDINGS_PROJECT` | Slug of the project behind the DSN                                  |
-| `ASSEMBLYAI_API_KEY`      | AssemblyAI key. Its LLM Gateway writes the patches, needed for Heal |
+| Name                      | What it is                                                        |
+| ------------------------- | ----------------------------------------------------------------- |
+| `FIRECRAWL_API_KEY`       | Firecrawl API key                                                 |
+| `DAYTONA_API_KEY`         | Daytona API key that can write and delete snapshots and sandboxes |
+| `SENTRY_DSN`              | DSN of the Sentry project that receives findings                  |
+| `SENTRY_AUTH_TOKEN`       | Sentry token with `org:read` and `event:read`                     |
+| `SENTRY_ORG`              | Slug of your Sentry org                                           |
+| `SENTRY_FINDINGS_PROJECT` | Slug of the project behind the DSN                                |
+| `ANTHROPIC_API_KEY`       | Anthropic API key. Claude writes the patches, needed for Heal     |
 
-Optional: `ASSEMBLYAI_MODEL` picks another LLM Gateway model for patches. `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
+Optional: `ANTHROPIC_MODEL` picks another Claude model for patches. `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
 
 Then run `npx convex run node/checkKeys:run`. It tries every key for real and says which one has a problem.
 
@@ -50,13 +50,13 @@ This runs a real audit on your deployment and prints each step and finding. With
 
 ## Tests
 
-| Command                                             | What it covers                                                                                     |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `npm test`                                          | URL safety, robots.txt, what may be pressed, grouping, scoring, diffs, and the Convex functions    |
-| `npm run test:probe`                                | The browser probe, button presses and repro tests, against a small broken site and a React app     |
-| `npm run test:pipeline`                             | A whole Heal audit on a local Convex, with stand-ins for Firecrawl, Daytona, Sentry and AssemblyAI |
-| `npm run test:ui`                                   | The interface at six screen sizes, plus accessibility checks                                       |
-| `npm run lint`, `npm run typecheck`, `npm run knip` | Static checks                                                                                      |
+| Command                                             | What it covers                                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `npm test`                                          | URL safety, robots.txt, what may be pressed, grouping, scoring, diffs, and the Convex functions   |
+| `npm run test:probe`                                | The browser probe, button presses and repro tests, against a small broken site and a React app    |
+| `npm run test:pipeline`                             | A whole Heal audit on a local Convex, with stand-ins for Firecrawl, Daytona, Sentry and Anthropic |
+| `npm run test:ui`                                   | The interface at six screen sizes, plus accessibility checks                                      |
+| `npm run lint`, `npm run typecheck`, `npm run knip` | Static checks                                                                                     |
 
 `test:pipeline` checks Anneal's code. It does not check the four services. It runs repo commands on your machine and writes to `/opt/anneal`, so use a container.
 

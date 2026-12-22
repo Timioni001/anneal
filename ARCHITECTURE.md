@@ -5,7 +5,7 @@ browser ── Convex queries and mutations ── workflow (one per audit)
                                              ├─ mapping    Firecrawl, and your Sentry if linked
                                              ├─ probing    Daytona sandbox + Playwright
                                              ├─ grouping   Sentry
-                                             ├─ healing    Daytona sandbox + AssemblyAI (Heal only)
+                                             ├─ healing    Daytona sandbox + Anthropic (Heal only)
                                              └─ finish     score, comparison with earlier audits
 ```
 
@@ -87,7 +87,7 @@ It does not log in, test for injection, or read answers that arrive over a Conve
 - **Firecrawl** finds pages that no link on the home page leads to, and says which ones have forms. That decides where the 40 page visits go.
 - **Daytona** is the only place where a stranger's code or page runs. Each audit gets a new sandbox that is deleted afterwards.
 - **Sentry** decides which errors are the same bug. In Heal it also supplies your real visitors' errors and stack traces, if you link your project. Faults in Anneal itself are reported there too, tagged `anneal_backend`.
-- **AssemblyAI** LLM Gateway writes the patches. Its answers are treated as untrusted: they are checked, run in the sandbox and never pushed anywhere.
+- **Anthropic** writes the patches. One audit may use 120,000 tokens and everyone together 300,000 a day, because the site is public and one account pays. Its answers are treated as untrusted: they are checked, run in the sandbox and never pushed anywhere.
 
 ## Safety
 

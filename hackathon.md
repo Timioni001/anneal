@@ -8,10 +8,10 @@
 - **Frontend:** Convex static hosting
 - **Convex deployment:** rapid-firefly-283
 - **Components:** workflow, workpool, rate-limiter, static-hosting
-- **Partner stack:** convex, firecrawl, daytona, sentry, assemblyai
+- **Partner stack:** convex, firecrawl, daytona, sentry
 - **Convex features:** queries with live updates, mutations, Node actions, durable workflows, scheduled functions, cron jobs, file storage, pagination, indexes
 - **Auth:** none. Each browser holds a random id that controls the sites it added.
-- **AI models:** AssemblyAI's LLM Gateway writes the patches in Heal, with Claude Opus 5.5 unless `ASSEMBLYAI_MODEL` names another. Finding problems uses fixed rules and no model.
+- **AI models:** Claude Opus 5.6 writes the patches in Heal, unless `ANTHROPIC_MODEL` names another Claude model. Finding problems uses fixed rules and no model.
 - **Started:** 2026-12-22
 - **Last updated:** 2026-12-22
 
@@ -21,11 +21,10 @@
 - **Firecrawl:** `convex/node/mapping.ts` maps the site and reads each page's title, links and forms, which decides what gets opened first.
 - **Daytona:** `convex/node/sandbox.ts` starts a new sandbox for each phase. The browser runs there (`probe/`), and so does the copy of the repo that Heal patches and tests (`convex/node/healing.ts`).
 - **Sentry:** `convex/node/grouping.ts` sends each error with a fingerprint and reads back which issue it joined. `convex/node/sentryApi.ts` can also read the owner's own production issues, so pages that failed for real visitors are opened first.
-- **AssemblyAI:** `convex/node/llm.ts` asks the LLM Gateway for each patch as strict JSON, sends test failures back in the same conversation, and counts tokens against a budget per audit.
 
 ## Status
 
-The full pipeline has been run with local stand-ins for Firecrawl, Daytona, Sentry and AssemblyAI, a real browser and a real public site. Mapping has since run against the live Firecrawl service, and grouping against live Sentry. A full audit still needs the Daytona and AssemblyAI keys.
+The full pipeline has been run with local stand-ins for Firecrawl, Daytona, Sentry and Anthropic, a real browser and a real public site. Mapping has since run against the live Firecrawl service, and grouping against live Sentry. A full audit still needs the Daytona and Anthropic keys.
 
 ## Log
 
@@ -37,4 +36,5 @@ The full pipeline has been run with local stand-ins for Firecrawl, Daytona, Sent
 - `31cad15` Put it online with Convex static hosting.
 - `c51b2a3` Anneal now presses buttons. A button counts as dead only when nothing happens twice on a fresh page and no code is attached to it. Everything a button tries to save is stopped. In the pipeline test, Heal found a dead button in its copy of a repo, fixed it and verified the fix. Pointed at Anneal's own interface, it reported no false alarms.
 - Added a security check for verified owners: leaked keys, open files, private data, open admin pages, open APIs and readable sign-in cookies. It only reads, never stores a secret, and shows the result to the owner alone.
-- Moved patch writing to AssemblyAI's LLM Gateway.
+- `da79b07` First run against live services: Firecrawl mapped Anneal's own site and Sentry grouped a test error.
+- Added a daily limit on tokens for patches across all users, because the site is public.
