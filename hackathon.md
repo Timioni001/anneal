@@ -24,7 +24,8 @@
 
 ## Status
 
-The full pipeline has been run with local stand-ins for Firecrawl, Daytona, Sentry and Anthropic, a real browser and a real public site. Mapping has since run against the live Firecrawl service, and grouping against live Sentry. A full audit still needs the Daytona and Anthropic keys.
+- **Watch** runs on the live services. On 2026-12-22 it audited Anneal's own site in about 30 seconds: Firecrawl mapped it, a Daytona sandbox opened the pages, pressed 2 buttons and finished the security check. It found no problems.
+- **Heal** has passed its full pipeline test with local stand-ins for Firecrawl, Daytona, Sentry and Anthropic, a real browser and a real public site. It has not yet run against the live services.
 
 ## Log
 
@@ -38,3 +39,4 @@ The full pipeline has been run with local stand-ins for Firecrawl, Daytona, Sent
 - Added a security check for verified owners: leaked keys, open files, private data, open admin pages, open APIs and readable sign-in cookies. It only reads, never stores a secret, and shows the result to the owner alone.
 - `da79b07` First run against live services: Firecrawl mapped Anneal's own site and Sentry grouped a test error.
 - Added a daily limit on tokens for patches across all users, because the site is public.
+- `f90c463` First full Watch audit on the live services. Added `node/checkKeys`, which tries every service key and names what is wrong with it.
