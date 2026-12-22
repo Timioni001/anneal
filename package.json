@@ -33,6 +33,8 @@
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@fontsource-variable/outfit": "^5.3.1",
     "@mendable/firecrawl-js": "^4.61.0",
+    "@noble/hashes": "^2.5.1",
+    "@noble/post-quantum": "^0.8.1",
     "@sentry/node": "^11.29.0",
     "cmdk": "^1.1.1",
     "convex": "^1.52.0",
