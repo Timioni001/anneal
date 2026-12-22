@@ -30,5 +30,10 @@ export async function requireOwnSite(
   return site;
 }
 
+/** Whether this browser added the site. Security findings are only for it. */
+export async function isOwner(ctx: QueryCtx, siteId: Id<"sites">, clientId: string | undefined): Promise<boolean> {
+  return clientId !== undefined && (await ctx.db.get("sites", siteId))?.clientId === clientId;
+}
+
 /** 122 random bits, without dashes. */
 export const randomToken = (): string => crypto.randomUUID().replaceAll("-", "");

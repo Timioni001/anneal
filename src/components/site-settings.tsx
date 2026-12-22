@@ -227,7 +227,7 @@ export function SiteSettings({ site }: { site: PublicSite }) {
       </Setting>
       <Setting
         title="Ownership"
-        about="Once you prove the site is yours, Anneal presses its buttons and checks each fix against the live site. Whatever a button tries to save is stopped."
+        about="Once you prove the site is yours, Anneal presses its buttons, checks it for leaked keys and private data, and runs repro tests on the live site. Whatever a button tries to save is stopped."
       >
         <Ownership site={site} />
       </Setting>

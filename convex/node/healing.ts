@@ -1,7 +1,7 @@
 "use node";
 import { DaytonaGitAuthFailedError, DaytonaGitRepoNotFoundError, type Sandbox } from "@daytonaio/sdk";
 import { v } from "convex/values";
-import { filesFromStack, matchRepoFile, searchTerms } from "../../shared/context";
+import { filesFromStack, matchRepoFile, searchTerms, securityTerms } from "../../shared/context";
 import { validateDiff } from "../../shared/diff";
 import { normalizeMessage } from "../../shared/normalize";
 import { regressionTestProblem, stripFence } from "../../shared/regressionTest";
@@ -214,6 +214,7 @@ export const pressCopy = internalAction({
           urls: [...local.keys()],
           readOnly: true,
           press: true,
+          secure: false,
           allowHosts: [new URL(baseUrl).host],
           robots: { rules: [] },
           maxMs: LIMITS.pressCopyMs,
@@ -264,7 +265,10 @@ async function gatherContext(sandbox: Sandbox, finding: Doc<"findings">, stack: 
     const file = matchRepoFile(path, repoFiles);
     if (file) picked.add(file);
   }
-  const terms = searchTerms(finding.message, finding.path);
+  const terms =
+    finding.category === "security"
+      ? securityTerms(finding.message, finding.path)
+      : searchTerms(finding.message, finding.path);
   if (terms.length > 0) {
     const patterns = terms.map((term) => `-e ${shellQuote(term)}`).join(" ");
     const hits = await exec(sandbox, `cd ${REPO} && git grep -cIF ${patterns} -- . | head -n 200`);
@@ -317,6 +321,7 @@ async function localStack(sandbox: Sandbox, finding: Doc<"findings">, baseUrl: s
     urls: [url.href],
     readOnly: false,
     press: false,
+    secure: false,
     allowHosts: [url.host],
     robots: { rules: [] },
     maxMs: 45_000,
@@ -399,8 +404,10 @@ async function heal(ctx: ActionCtx, auditId: Id<"audits">, findingId: Id<"findin
   const finding = await ctx.runQuery(internal.pipeline.loadFinding, { findingId });
   const target = audit.heal;
   if (!target) throw new Error("heal target is missing");
-  const log = (message: string, level: StepLevel = "info") =>
-    ctx.runMutation(internal.pipeline.log, { auditId, message, level });
+  // The log is public. Security findings are only for the owner, so work on them is not logged.
+  const log = async (message: string, level: StepLevel = "info"): Promise<void> => {
+    if (finding.category !== "security") await ctx.runMutation(internal.pipeline.log, { auditId, message, level });
+  };
   const save = (healStatus: HealStatus, healNote: string, attempts = 0) =>
     ctx.runMutation(internal.pipeline.saveHeal, { findingId, healStatus, healNote, attempts });
   const outOfTime = () => Date.now() > target.deadline;

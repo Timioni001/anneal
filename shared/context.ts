@@ -36,6 +36,22 @@ export function searchTerms(message: string, path: string): string[] {
   return [...new Set(terms)].slice(0, 8);
 }
 
+/** Where a security problem comes from: the start of the key, the address, the cookie, or the code that sets the header. */
+export function securityTerms(message: string, path: string): string[] {
+  const key = /\(([^()…]{3,})…/.exec(message)?.[1];
+  const cookie = /cookie (\S+)$/.exec(message)?.[1];
+  const address = path.split("?")[0]!;
+  const last = address.split("/").filter(Boolean).pop();
+  return [
+    ...(key ? [key] : []),
+    ...(cookie ? [cookie, "httpOnly", "cookie("] : []),
+    ...(message.startsWith("Any website") ? ["Access-Control-Allow", "cors("] : []),
+    ...(/service role/.test(message) ? ["service_role", "SERVICE_ROLE"] : []),
+    ...(address.length > 1 ? [address] : []),
+    ...(last && last.length > 2 ? [last] : []),
+  ];
+}
+
 /** Picks repo files for a stack path: an exact match first, then the same file name. */
 export function matchRepoFile(stackPath: string, repoFiles: readonly string[]): string | null {
   const exact =

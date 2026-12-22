@@ -19,32 +19,37 @@ export const publicSite = (site: Doc<"sites">, clientId?: string): Infer<typeof 
   ownerVerified: site.ownerVerified,
   verificationStatus: site.verificationStatus,
   verificationMessage: site.verificationMessage ?? null,
-  lastScore: site.lastScore ?? null,
+  lastScore: (clientId === site.clientId ? site.ownerScore : undefined) ?? site.lastScore ?? null,
   recheckSchedule: site.recheckSchedule ?? "off",
   canManage: clientId !== undefined && clientId === site.clientId,
   createdAt: site.createdAt,
 });
 
-export const publicAudit = (audit: Doc<"audits">): Infer<typeof vPublicAudit> => ({
-  _id: audit._id,
-  siteId: audit.siteId,
-  siteUrl: audit.siteUrl,
-  origin: audit.origin,
-  repoUrl: audit.repoUrl ?? null,
-  mode: audit.mode,
-  trigger: audit.trigger,
-  status: audit.status,
-  score: audit.score ?? null,
-  shareSlug: audit.shareSlug,
-  error: audit.error ?? null,
-  startedAt: audit.startedAt,
-  finishedAt: audit.finishedAt ?? null,
-  pagesFound: audit.pagesFound,
-  pagesProbed: audit.pagesProbed,
-  findingCounts: audit.findingCounts,
-  verifiedCount: audit.verifiedCount,
-  comparison: audit.comparison ?? null,
-});
+/** Security findings are for the owner. Everyone else gets numbers that do not count them. */
+export const publicAudit = (audit: Doc<"audits">, isOwner: boolean): Infer<typeof vPublicAudit> => {
+  const numbers = (isOwner ? audit.ownerView : undefined) ?? audit;
+  return {
+    _id: audit._id,
+    siteId: audit.siteId,
+    siteUrl: audit.siteUrl,
+    origin: audit.origin,
+    repoUrl: audit.repoUrl ?? null,
+    mode: audit.mode,
+    trigger: audit.trigger,
+    status: audit.status,
+    score: numbers.score ?? null,
+    shareSlug: audit.shareSlug,
+    error: audit.error ?? null,
+    startedAt: audit.startedAt,
+    finishedAt: audit.finishedAt ?? null,
+    pagesFound: audit.pagesFound,
+    pagesProbed: audit.pagesProbed,
+    findingCounts: numbers.findingCounts,
+    verifiedCount: numbers.verifiedCount,
+    comparison: numbers.comparison ?? null,
+    isOwner,
+  };
+};
 
 export const publicRoute = (route: Doc<"routes">): Infer<typeof vPublicRoute> => ({
   _id: route._id,

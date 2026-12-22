@@ -1,5 +1,7 @@
 import type { ControlTarget } from "./press";
-import type { Category, RawErrorKind } from "./types";
+import { FOREIGN_ORIGIN } from "./grouping";
+import { TURNED_AWAY } from "./security";
+import type { Category, RawErrorKind, SecurityDetail } from "./types";
 import { normalizeMessage } from "./normalize";
 
 export interface ReproInput {
@@ -14,6 +16,7 @@ export interface ReproInput {
   slowMs: number;
   /** Set when the problem only shows after pressing this control. */
   control?: ControlTarget;
+  security?: SecurityDetail;
 }
 
 const q = (value: string): string => JSON.stringify(value).replace(/\u2028|\u2029/g, " ");
@@ -201,6 +204,84 @@ ${OPEN}
   });
 ${open}
   expect(failures).toEqual([]);`,
+      };
+    case "leaked_secret":
+      return {
+        name: "sends no secret key to visitors",
+        // The test names the file and never prints the key.
+        lines: `  const SECRET = new RegExp(${q(input.security?.pattern ?? "$^")}, "g");
+  const counts = (key) => ${
+    input.security?.serviceRole
+      ? 'Buffer.from(key.split(".")[1], "base64url").toString().includes("service_role")'
+      : "new Set(key).size >= 10"
+  };
+  const reads = [];
+  page.on("response", (response) => {
+    if (["document", "script", "xhr", "fetch"].includes(response.request().resourceType())) {
+      reads.push(response.text().then((text) => [response.url(), text], () => ["", ""]));
+    }
+  });
+${OPEN}
+  const files = (await Promise.all(reads)).filter(([, text]) => (text.match(SECRET) ?? []).some(counts));
+  expect(files.map(([url]) => url)).toEqual([]);`,
+      };
+    case "exposed_file":
+      return {
+        name: `does not serve ${resource}`,
+        lines: `  const response = await page.request.get(new URL(${q(resource)}, BASE_URL).href);
+  const text = response.ok() ? await response.text() : "";
+  // Many apps answer an unknown address with their home page. That gives nothing away.
+  const exposed = !/^\\s*<|<html|<!doctype/i.test(text) && /^\\[core\\]|^(export\\s+)?[A-Z][A-Z0-9_]{2,}\\s*=/m.test(text);
+  expect(exposed, "the file opens").toBe(false);`,
+      };
+    case "exposed_data":
+      return {
+        name: "sends nobody's private data",
+        lines: `  const target = new URL(${q(resource)}, BASE_URL);
+  const FIELDS = ${JSON.stringify(input.security?.fields ?? [])};
+  const holds = (value) =>
+    Array.isArray(value)
+      ? value.some(holds)
+      : value !== null && typeof value === "object" && (FIELDS.every((field) => value[field]) || Object.values(value).some(holds));
+  const answers = [];
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.origin === target.origin && url.pathname === target.pathname) answers.push(response.json().catch(() => null));
+  });
+${OPEN}
+  expect((await Promise.all(answers)).some(holds), "private fields in the answer: " + FIELDS.join(", ")).toBe(false);`,
+      };
+    case "readable_cookie":
+      return {
+        name: "keeps the sign-in cookie away from scripts",
+        lines: `  const NAME = ${q(input.security?.cookie ?? "")};
+${OPEN}
+  const cookies = await page.context().cookies();
+  expect(cookies.filter((cookie) => cookie.name === NAME && !cookie.httpOnly).map((cookie) => cookie.name)).toEqual([]);`,
+      };
+    case "open_cors":
+      return {
+        name: "does not let other sites read its answers",
+        lines: `  const origin = ${q(FOREIGN_ORIGIN)};
+  const response = await page.request.get(new URL(${q(resource)}, BASE_URL).href, { headers: { origin } });
+  const headers = response.headers();
+  const open = headers["access-control-allow-origin"] === origin && headers["access-control-allow-credentials"] === "true";
+  expect(open, "any site may read this with the visitor's cookies").toBe(false);`,
+      };
+    case "open_admin":
+      return {
+        name: "asks who you are first",
+        lines: `  const target = new URL(${q(resource)}, BASE_URL);
+  const response = await page.goto(target.href, { waitUntil: "load" });
+  await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  const text = await page.locator("body").innerText();
+  const open =
+    response.ok() &&
+    new URL(page.url()).pathname === target.pathname &&
+    !${TURNED_AWAY.toString()}.test(text) &&
+    (await page.locator("main, body").locator("table, input, button, select").count()) > 0;
+  expect(open, "the page opens without signing in").toBe(false);`,
       };
     case "mixed_content":
       return {

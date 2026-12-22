@@ -104,6 +104,8 @@ export async function groupAndSave(
   audit: Doc<"audits">,
   errors: readonly RawError[],
   pages: readonly PageResult[],
+  /** Leaves the counts out of the public log. */
+  quiet = false,
 ): Promise<void> {
   const auditId = audit._id;
   const routes = await ctx.runQuery(internal.pipeline.loadRoutes, { auditId });
@@ -189,6 +191,7 @@ export async function groupAndSave(
           message: first.message,
           slowMs: LIMITS.slowPageMs,
           ...(first.control ? { control: first.control } : {}),
+          ...(first.security ? { security: first.security } : {}),
           ...(first.exchange ? { resourceUrl: first.exchange.url } : {}),
         }),
         ...(issueId ? { sentryIssueId: issueId } : {}),
@@ -202,6 +205,7 @@ export async function groupAndSave(
       };
     });
   await ctx.runMutation(internal.pipeline.saveFindings, { auditId, findings });
+  if (quiet) return;
   await log(
     issueOf.size > 0
       ? `Sentry grouped ${errors.length} ${errors.length === 1 ? "error" : "errors"} into ${findings.length} ${findings.length === 1 ? "finding" : "findings"}`
@@ -228,6 +232,7 @@ export const run = internalAction({
             : `Sending ${errors.length} ${errors.length === 1 ? "error" : "errors"} to Sentry`,
       });
       if (errors.length > 0) await groupAndSave(ctx, audit, errors, probe.pages);
+      if (probe.security.length > 0) await groupAndSave(ctx, audit, probe.security, [], true);
       return null;
     }),
 });

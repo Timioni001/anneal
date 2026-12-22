@@ -7,6 +7,7 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { Missing } from "@/components/boundary";
 import { CategoryIcon } from "@/components/category-icon";
+import { clientId } from "@/lib/client";
 import { HealBadge } from "@/components/heal-badge";
 import {
   Button,
@@ -94,7 +95,7 @@ function Fix({ finding }: { finding: Detail }) {
 }
 
 function Siblings({ auditId, findingId, slug }: { auditId: Id<"audits">; findingId: string; slug: string }) {
-  const findings = useQuery(api.audits.listFindings, { auditId });
+  const findings = useQuery(api.audits.listFindings, { auditId, clientId: clientId() });
   const index = findings?.findIndex((finding) => finding._id === findingId) ?? -1;
   if (!findings || index < 0 || findings.length < 2) return null;
   const [previous, next] = [findings[index - 1], findings[index + 1]];
@@ -122,7 +123,10 @@ function Siblings({ auditId, findingId, slug }: { auditId: Id<"audits">; finding
 }
 
 export default function Finding({ slug, findingId }: { slug: string; findingId: string }) {
-  const finding = useQuery(api.audits.getFinding, { findingId: findingId as Id<"findings"> });
+  const finding = useQuery(api.audits.getFinding, {
+    findingId: findingId as Id<"findings">,
+    clientId: clientId(),
+  });
   useTitle(finding?.summary ?? "Finding");
   if (finding === undefined) {
     return (
@@ -136,7 +140,8 @@ export default function Finding({ slug, findingId }: { slug: string; findingId: 
   if (finding === null)
     return (
       <Missing title="This finding does not exist">
-        The link may be incomplete. Open the audit and pick the finding from its list.
+        The link may be incomplete, or only the site's owner can see it. Open the audit and pick the finding from its
+        list.
       </Missing>
     );
   const { evidence } = finding;
@@ -155,6 +160,7 @@ export default function Finding({ slug, findingId }: { slug: string; findingId: 
             <SeverityTag severity={finding.severity} />
             {CATEGORY_LABEL[finding.category]}
             <span>{finding.occurrences > 1 ? `Seen ${finding.occurrences} times` : "Seen once"}</span>
+            {finding.category === "security" && <span>Only you can see this</span>}
           </p>
           <h1 className="mt-2 text-[clamp(1.5rem,1.2rem+1.3vw,2.25rem)] leading-tight break-words">
             {finding.summary}

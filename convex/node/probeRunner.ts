@@ -11,6 +11,8 @@ type Line =
   | { type: "page"; result: PageResult }
   | { type: "link"; error: RawError }
   | { type: "control"; result: ControlResult; errors: RawError[]; screenshot?: string }
+  | { type: "security"; error: RawError }
+  | { type: "secured"; complete: boolean }
   | { type: "pressed"; url: string; complete: boolean }
   | { type: "done"; linksChecked: number; refusedHosts: string[] }
   | { type: "fatal"; message: string };
@@ -20,6 +22,9 @@ export interface ProbeOutput {
   links: RawError[];
   /** What broke when a control was pressed. */
   pressed: RawError[];
+  security: RawError[];
+  /** Every security check got its answer. */
+  secured: boolean;
   /** How many controls were found. */
   controls: number;
   linksChecked: number;
@@ -38,7 +43,7 @@ export interface ProbeEvents {
 
 type RunConfig = Omit<
   ProbeConfig,
-  "outDir" | "slowPageMs" | "maxErrorsPerPage" | "intervalMs" | "maxControls" | "maxControlsPerPage"
+  "outDir" | "slowPageMs" | "maxErrorsPerPage" | "intervalMs" | "maxControls" | "maxControlsPerPage" | "maxCorsChecks"
 >;
 
 /** Starts the probe in the background and hands over each page as soon as it is written. */
@@ -54,6 +59,7 @@ export async function runProbe(
     outDir,
     intervalMs: LIMITS.minNavigationIntervalMs,
     slowPageMs: LIMITS.slowPageMs,
+    maxCorsChecks: LIMITS.maxCorsChecks,
     maxControls: LIMITS.maxControls,
     maxControlsPerPage: LIMITS.maxControlsPerPage,
     maxErrorsPerPage: LIMITS.maxErrorsPerPage,
@@ -61,7 +67,16 @@ export async function runProbe(
   await exec(sandbox, `mkdir -p ${outDir}`);
   await sandbox.fs.uploadFile(Buffer.from(JSON.stringify(full)), `${outDir}/config.json`);
   await sandbox.process.createSession(name);
-  const output: ProbeOutput = { pages: [], links: [], pressed: [], controls: 0, linksChecked: 0, timedOut: false };
+  const output: ProbeOutput = {
+    pages: [],
+    links: [],
+    pressed: [],
+    security: [],
+    secured: false,
+    controls: 0,
+    linksChecked: 0,
+    timedOut: false,
+  };
   try {
     await sandbox.process.executeSessionCommand(name, {
       command: `cd ${HOME} && node probe.mjs ${outDir}/config.json > ${outDir}/log.txt 2>&1`,
@@ -94,6 +109,8 @@ export async function runProbe(
           output.pages.push(line.result);
           await events.onPage?.(line.result, outDir);
         } else if (line.type === "link") output.links.push(line.error);
+        else if (line.type === "security") output.security.push(line.error);
+        else if (line.type === "secured") output.secured = line.complete;
         else if (line.type === "control") {
           output.controls++;
           controls.push(line.result);

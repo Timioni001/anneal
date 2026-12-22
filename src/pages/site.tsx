@@ -53,7 +53,7 @@ const STATE = {
 } as const;
 
 function Bugs({ siteId }: { siteId: Id<"sites"> }) {
-  const bugs = useQuery(api.audits.getRegressions, { siteId });
+  const bugs = useQuery(api.audits.getRegressions, { siteId, clientId: clientId() });
   if (!bugs) return <Skeleton className="h-64" />;
   if (bugs.length === 0)
     return (
@@ -89,7 +89,7 @@ type Tab = "history" | "bugs" | "settings";
 export default function Site({ siteId: raw }: { siteId: string }) {
   const siteId = raw as Id<"sites">;
   const site = useQuery(api.sites.getSite, { siteId, clientId: clientId() });
-  const audits = useQuery(api.audits.listAudits, { siteId, limit: 90 });
+  const audits = useQuery(api.audits.listAudits, { siteId, limit: 90, clientId: clientId() });
   const [params, setParams] = useSearchParams();
   useTitle(site ? hostOf(site.url) : "Site");
   if (site === undefined || audits === undefined) {

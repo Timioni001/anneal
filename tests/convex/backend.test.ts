@@ -286,3 +286,73 @@ describe("regressions between audits", () => {
     expect(report.steps.length).toBeGreaterThan(1);
   });
 });
+
+describe("security findings", () => {
+  const leak = {
+    routeUrl: "https://example.com/a",
+    findingKey: "leak",
+    severity: "critical" as const,
+    severityRank: 0,
+    category: "security" as const,
+    summary: "/app.js sends every visitor a Stripe secret key (sk_live_…9fQ2)",
+    message: "leak",
+    path: "/app.js",
+    occurrences: 1,
+    thirdParty: false,
+    evidence: { steps: [], consoleLines: [] },
+    reproTest: "",
+  };
+  async function leaky(t: T, siteId: Id<"sites">, secured: boolean, findings: (typeof leak)[]) {
+    const auditId = await finishAudit(t, siteId, ["a"], ["a"]);
+    // finishAudit has ended the audit already, so it ends a second time with the leak in it.
+    await t.run((ctx) => ctx.db.patch("audits", auditId, { status: "grouping" }));
+    if (secured) await t.mutation(internal.pipeline.setSecured, { auditId });
+    await t.mutation(internal.pipeline.saveFindings, { auditId, findings });
+    await t.mutation(internal.pipeline.finish, { auditId });
+    return auditId;
+  }
+  it("are shown to the browser that added the site and to nobody else", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    const auditId = await leaky(t, siteId, true, [leak]);
+    const mine = await t.query(api.audits.listFindings, { auditId, clientId: ME });
+    expect(mine.map((f) => f.category)).toEqual(["security", "crash"]);
+    const findingId = mine[0]!._id;
+    expect(await t.query(api.audits.getFinding, { findingId, clientId: ME })).not.toBeNull();
+    expect(await t.query(api.audits.getAudit, { auditId, clientId: ME })).toMatchObject({
+      isOwner: true,
+      score: 63,
+      findingCounts: { critical: 1, high: 1 },
+    });
+    expect(await t.query(api.audits.getRegressions, { siteId, clientId: ME })).toHaveLength(2);
+    expect(await t.query(api.sites.getSite, { siteId, clientId: ME })).toMatchObject({ lastScore: 63 });
+
+    for (const clientId of [undefined, "someone-else-entirely-0001"]) {
+      const who = clientId ? { clientId } : {};
+      const seen = JSON.stringify([
+        await t.query(api.audits.getAudit, { auditId, ...who }),
+        await t.query(api.audits.listAudits, { siteId, ...who }),
+        await t.query(api.audits.listFindings, { auditId, ...who }),
+        await t.query(api.audits.getFinding, { findingId, ...who }),
+        await t.query(api.audits.getRegressions, { siteId, ...who }),
+        await t.query(api.sites.getSite, { siteId, ...who }),
+        await t.query(api.audits.listRoutes, { auditId }),
+        await t.query(api.audits.listSteps, { auditId, paginationOpts: { cursor: null, numItems: 100 } }),
+        await t.action(api.reports.getAuditReport, { auditId }),
+        await t.action(api.reports.getPatchDownloadUrl, { findingId, ...who }),
+      ]);
+      expect(seen).not.toMatch(/stripe|leak|"security"|"critical":1|score":63/i);
+    }
+  });
+  it("count as fixed only when the check ran again", async () => {
+    const t = setup();
+    const siteId = await addSite(t);
+    const state = async () =>
+      (await t.query(api.audits.getRegressions, { siteId, clientId: ME })).find((r) => r.findingKey === "leak")?.state;
+    await leaky(t, siteId, true, [leak]);
+    await leaky(t, siteId, false, []);
+    expect(await state()).toBe("open");
+    await leaky(t, siteId, true, []);
+    expect(await state()).toBe("fixed");
+  });
+});

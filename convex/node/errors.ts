@@ -23,7 +23,7 @@ const PRESENT: Record<"watch" | "heal", string[]> = {
     "SENTRY_ORG",
     "SENTRY_FINDINGS_PROJECT",
   ],
-  heal: ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"],
+  heal: ["ASSEMBLYAI_API_KEY"],
 };
 
 /** Says everything that is missing at once, before any paid work starts. */

@@ -54,9 +54,8 @@ const settings: Record<string, string | undefined> = {
   SENTRY_AUTH_TOKEN: "local",
   SENTRY_ORG: "local",
   SENTRY_FINDINGS_PROJECT: "findings",
-  ANTHROPIC_API_KEY: "local",
-  ANTHROPIC_BASE_URL: `${base}/anthropic`,
-  ANTHROPIC_MODEL: "local-stub",
+  ASSEMBLYAI_API_KEY: "local",
+  ASSEMBLYAI_BASE_URL: `${base}/assemblyai`,
   HTTPS_PROXY: process.env.HTTPS_PROXY,
   NO_PROXY: "127.0.0.1,localhost",
 };

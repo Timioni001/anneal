@@ -5,6 +5,8 @@ export interface SeverityInput {
   status?: number;
   /** A placeholder link matters less than a button. */
   isLink?: boolean;
+  /** Passwords or other credentials, not only personal details. */
+  credentials?: boolean;
   isKeyPage: boolean;
   thirdParty: boolean;
 }
@@ -29,6 +31,16 @@ export function severityFor(input: SeverityInput): Severity {
     case "dead_control":
       if (input.isLink) return "low";
       return input.isKeyPage ? "high" : "medium";
+    case "leaked_secret":
+    case "exposed_file":
+      return "critical";
+    case "exposed_data":
+      return input.credentials ? "critical" : "high";
+    case "open_admin":
+    case "open_cors":
+      return "high";
+    case "readable_cookie":
+      return "medium";
     case "request_failed":
     case "console":
       return "medium";

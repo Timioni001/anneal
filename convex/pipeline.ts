@@ -308,9 +308,18 @@ export const chooseFindings = internalMutation({
       "healing",
       chosen.length === 0
         ? "Nothing in your code needs a fix"
-        : `Trying to fix ${chosen.length} ${chosen.length === 1 ? "finding" : "findings"} in the copy of the repo`,
+        : "Trying fixes in the copy of the repo, worst finding first",
     );
     return chosen.map((finding) => finding._id);
+  },
+});
+
+export const setSecured = internalMutation({
+  args: { auditId: v.id("audits") },
+  returns: v.null(),
+  handler: async (ctx, { auditId }) => {
+    await ctx.db.patch("audits", auditId, { secured: true });
+    return null;
   },
 });
 
@@ -354,6 +363,8 @@ export const saveFindings = internalMutation({
     const audit = await ctx.db.get("audits", auditId);
     if (!audit) return null;
     const findingCounts = { ...audit.findingCounts };
+    const ownerCounts = { ...(audit.ownerView?.findingCounts ?? audit.findingCounts) };
+    let secret = audit.ownerView !== undefined;
     const known = await ctx.db
       .query("findings")
       .withIndex("by_audit", (q) => q.eq("auditId", auditId))
@@ -365,7 +376,9 @@ export const saveFindings = internalMutation({
         .withIndex("by_audit_url", (q) => q.eq("auditId", auditId).eq("url", routeUrl))
         .first();
       if (!route || keys.has(finding.findingKey)) continue;
-      findingCounts[finding.severity]++;
+      ownerCounts[finding.severity]++;
+      if (finding.category === "security") secret = true;
+      else findingCounts[finding.severity]++;
       const screenshotStorageId = finding.screenshotStorageId ?? route.screenshotStorageId;
       await ctx.db.insert("findings", {
         ...finding,
@@ -379,7 +392,12 @@ export const saveFindings = internalMutation({
         ...(audit.mode === "heal" ? { healStatus: "pending" as const } : {}),
       });
     }
-    await ctx.db.patch("audits", auditId, { findingCounts });
+    await ctx.db.patch("audits", auditId, {
+      findingCounts,
+      ...(secret
+        ? { ownerView: { ...(audit.ownerView ?? { verifiedCount: audit.verifiedCount }), findingCounts: ownerCounts } }
+        : {}),
+    });
     return null;
   },
 });
@@ -428,7 +446,13 @@ export const saveHeal = internalMutation({
     await ctx.db.patch("findings", findingId, { ...rest, ...patch, healStatus, verified });
     if (verified && !finding.verified) {
       const audit = await ctx.db.get("audits", finding.auditId);
-      if (audit) await ctx.db.patch("audits", audit._id, { verifiedCount: audit.verifiedCount + 1 });
+      if (audit)
+        await ctx.db.patch("audits", audit._id, {
+          ...(finding.category === "security" ? {} : { verifiedCount: audit.verifiedCount + 1 }),
+          ...(audit.ownerView
+            ? { ownerView: { ...audit.ownerView, verifiedCount: audit.ownerView.verifiedCount + 1 } }
+            : {}),
+        });
     }
     return null;
   },
@@ -455,7 +479,9 @@ export const finish = internalMutation({
       .query("findings")
       .withIndex("by_audit", (q) => q.eq("auditId", auditId))
       .take(LIMITS.maxFindings);
-    const score = healthScore(findings.map((finding): Severity => finding.severity));
+    const scoreOf = (some: typeof findings) => healthScore(some.map((finding): Severity => finding.severity));
+    const score = scoreOf(findings.filter((finding) => finding.category !== "security"));
+    const ownerScore = scoreOf(findings);
 
     const previous = await ctx.db
       .query("audits")
@@ -484,23 +510,32 @@ export const finish = internalMutation({
         .unique();
       if (row) rows.set(findingKey, row);
     }
-    // A bug behind a button is gone only if the button was pressed again.
-    const place = (pageUrl: string, needsPress: boolean) => (needsPress ? `${pageUrl}#pressed` : pageUrl);
+    // A bug behind a button is gone only if the button was pressed again, and a security problem
+    // only if the check ran again.
+    const place = (pageUrl: string, needsPress: boolean, category?: Doc<"findings">["category"]) =>
+      category === "security" ? `${pageUrl}#secured` : needsPress ? `${pageUrl}#pressed` : pageUrl;
     const isFixed = (row: Doc<"regressions">) =>
       row.fixedInAuditId !== undefined && row.reappearedInAuditId === undefined;
     const diff = diffRegressions({
       previous: [...rows.values()]
         .filter((row) => !isFixed(row))
-        .map((row) => ({ findingKey: row.findingKey, sourcePath: place(row.pageUrl, row.needsPress ?? false) })),
+        .map((row) => ({
+          findingKey: row.findingKey,
+          sourcePath: place(row.pageUrl, row.needsPress ?? false, row.category),
+        })),
       current: findings.map((finding) => ({
         findingKey: finding.findingKey,
-        sourcePath: place(finding.pageUrl, finding.control !== undefined),
+        sourcePath: place(finding.pageUrl, finding.control !== undefined, finding.category),
       })),
       known: [...rows.values()].map((row) => ({ findingKey: row.findingKey, fixed: isFixed(row) })),
       probedPaths: new Set(
         routes
           .filter((r) => r.probeStatus === "ok" || r.probeStatus === "problem")
-          .flatMap((r) => (r.pressed ? [r.url, place(r.url, true)] : [r.url])),
+          .flatMap((r) => [
+            r.url,
+            ...(r.pressed ? [place(r.url, true)] : []),
+            ...(audit.secured ? [place(r.url, false, "security")] : []),
+          ]),
       ),
     });
     const byKey = new Map(findings.map((finding) => [finding.findingKey, finding]));
@@ -540,24 +575,41 @@ export const finish = internalMutation({
       }
     }
 
+    const isSecurity = (key: string) => (byKey.get(key) ?? rows.get(key))?.category === "security";
+    const compare = (withSecurity: boolean) => {
+      const count = (keys: readonly string[]) => keys.filter((key) => withSecurity || !isSecurity(key)).length;
+      return {
+        ...(previous ? { previousAuditId: previous._id } : {}),
+        added: count(diff.added),
+        fixed: count(diff.fixed),
+        reappeared: count(diff.reappeared),
+        persisting: count(diff.persisting),
+        unchecked: count(diff.unchecked),
+      };
+    };
+    const comparison = compare(false);
+    const ownerComparison = compare(true);
+    const differs = audit.ownerView !== undefined || JSON.stringify(comparison) !== JSON.stringify(ownerComparison);
     await ctx.db.patch("audits", auditId, {
       status: "done",
       score,
       finishedAt: now,
-      comparison: {
-        ...(previous ? { previousAuditId: previous._id } : {}),
-        added: diff.added.length,
-        fixed: diff.fixed.length,
-        reappeared: diff.reappeared.length,
-        persisting: diff.persisting.length,
-        unchecked: diff.unchecked.length,
-      },
+      comparison,
+      ...(differs
+        ? {
+            ownerView: {
+              ...(audit.ownerView ?? { findingCounts: audit.findingCounts, verifiedCount: audit.verifiedCount }),
+              score: ownerScore,
+              comparison: ownerComparison,
+            },
+          }
+        : {}),
     });
-    await ctx.db.patch("sites", audit.siteId, { lastScore: score });
+    await ctx.db.patch("sites", audit.siteId, { lastScore: score, ownerScore });
     const change = previous
-      ? ` Since the last audit: ${diff.added.length} new, ${diff.fixed.length} fixed, ${diff.reappeared.length} back again.`
+      ? ` Since the last audit: ${comparison.added} new, ${comparison.fixed} fixed, ${comparison.reappeared} back again.`
       : "";
-    await logStep(ctx, auditId, "done", `Finished with a health score of ${score}.${change}`);
+    await logStep(ctx, auditId, "done", `Finished.${change}`);
     return null;
   },
 });

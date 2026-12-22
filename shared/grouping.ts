@@ -4,6 +4,9 @@ import { severityFor, severityRank, worstSeverity } from "./severity";
 import { pathOf } from "./site";
 import type { PageResult, RawError, Severity } from "./types";
 
+/** A site that does not exist, used to ask who may read an answer. */
+export const FOREIGN_ORIGIN = "https://other-site.example";
+
 export interface GroupedError {
   key: string;
   fingerprint: string[];
@@ -20,6 +23,7 @@ export function groupErrors(errors: readonly RawError[], keyPages: ReadonlySet<s
       kind: error.kind,
       isKeyPage: keyPages.has(error.pageUrl),
       thirdParty: error.thirdParty,
+      credentials: error.security?.credentials ?? false,
       isLink: error.control?.role === "link",
       ...(error.exchange?.status !== undefined ? { status: error.exchange.status } : {}),
     });
@@ -80,14 +84,60 @@ function describe(error: RawError): string {
     case "mixed_content":
       return short(`Loads ${error.exchange?.url ?? error.path} without https`);
     case "dead_control":
+    case "leaked_secret":
+    case "exposed_file":
+    case "exposed_data":
+    case "readable_cookie":
+    case "open_cors":
+    case "open_admin":
       return short(error.message);
     case "slow":
       return `${error.path} takes too long to load`;
   }
 }
 
+/** How to see it, and what a code change alone does not undo. */
+function securitySteps(error: RawError): string[] {
+  const url = error.exchange?.url ?? error.pageUrl;
+  switch (error.kind) {
+    case "leaked_secret":
+      return [
+        `Open ${url}`,
+        "Search the file for the start of the key",
+        "Make a new key and switch the old one off. Anyone may already have copied it, so removing it from the code is not enough",
+      ];
+    case "exposed_file":
+      return [
+        `Open ${url} in a private window`,
+        "The file opens",
+        "Block the address, then replace every password and key that was in the file",
+      ];
+    case "exposed_data":
+      return [
+        `Open ${error.pageUrl} in a private window, without signing in`,
+        `Look at the answer from ${url} in the network tab`,
+        `It holds ${(error.security?.fields ?? []).join(", ")}`,
+      ];
+    case "readable_cookie":
+      return [
+        `Open ${error.pageUrl}`,
+        `Run document.cookie in the console. It shows ${error.security?.cookie ?? "the cookie"}`,
+        "Any script on the page can take it and act as the visitor",
+      ];
+    case "open_cors":
+      return [
+        `Ask for ${url} with the header "Origin: ${FOREIGN_ORIGIN}"`,
+        "The answer allows that origin, and allows cookies with it",
+        "Any website a signed-in visitor opens can read this answer in their name",
+      ];
+    default:
+      return [`Open ${url} in a private window, without signing in`, "The page opens and shows its controls"];
+  }
+}
+
 /** Steps a person can follow to see the bug. */
 export function stepsFor(error: RawError, page: PageResult | undefined): string[] {
+  if (error.category === "security") return securitySteps(error);
   const steps = error.onCopy
     ? ["Start the repo on your machine", `Open ${pathOf(error.pageUrl)}`]
     : [`Open ${error.pageUrl}`];

@@ -91,6 +91,8 @@ export const vPublicAudit = v.object({
   findingCounts: vSeverityCounts,
   verifiedCount: v.number(),
   comparison: v.union(vComparison, v.null()),
+  /** The caller added this site, so the security findings are included. */
+  isOwner: v.boolean(),
 });
 
 export const vPublicRoute = v.object({

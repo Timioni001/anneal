@@ -5,7 +5,7 @@ browser ── Convex queries and mutations ── workflow (one per audit)
                                              ├─ mapping    Firecrawl, and your Sentry if linked
                                              ├─ probing    Daytona sandbox + Playwright
                                              ├─ grouping   Sentry
-                                             ├─ healing    Daytona sandbox + Anthropic (Heal only)
+                                             ├─ healing    Daytona sandbox + AssemblyAI (Heal only)
                                              └─ finish     score, comparison with earlier audits
 ```
 
@@ -61,13 +61,33 @@ What keeps false alarms out:
 
 Writes are stopped in the browser: every HTTP method but GET, HEAD and OPTIONS, and every message on a WebSocket. Convex is the exception, because it reads over a socket: its messages say whether they subscribe or write, so subscriptions pass and mutations and actions do not. A site that changes data on a plain GET from a button is not covered. That is why pressing needs the owner's consent.
 
+## Security check
+
+Runs only when the owner is verified (`secure` in `probe/config.ts`). The rules are in `shared/security.ts`, and the requests in `probe/security.ts`.
+
+| Finding         | How it is decided                                                                                                                 | Severity         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| Leaked secret   | A script, page or API answer of the site holds a key in a known format. Public keys and samples do not count                      | critical         |
+| Open file       | `/.env`, `/.env.local`, `/.env.production` or `/.git/config` opens and has the right content                                      | critical         |
+| Private data    | An answer sent without signing in holds a password field, or three or more people's email with a phone number, address or similar | critical or high |
+| Open admin page | `/admin` or a mapped admin page shows controls and does not ask who you are                                                       | high             |
+| Open API        | A same-origin answer allows any origin together with cookies                                                                      | high             |
+| Readable cookie | A sign-in cookie is set without `HttpOnly`                                                                                        | medium           |
+
+- **It only reads.** Mostly it looks at what the pages already receive. Its own requests are at most 13 plain GETs and page loads, one a second, and robots.txt applies. It guesses no password and sends no payload.
+- **Secrets are never stored.** A finding holds the fixed start of a key and its last four characters, or the names of fields. The repro test finds the key again by its format and prints only the file's address.
+- **Only the owner sees the result.** Audit pages can be shared, so `listFindings`, `getFinding`, `getRegressions` and `getPatchDownloadUrl` return security findings only to the `clientId` that added the site. Counts and scores exist twice (`ownerView` on the audit), the public log does not mention them, and the JSON report leaves them out.
+- **Fixed means checked again.** A security problem closes only when a later audit completed the whole check.
+
+It does not log in, test for injection, or read answers that arrive over a Convex WebSocket.
+
 ## Why each service is here
 
 - **Convex** runs the audit as a durable workflow, so a crash or deploy in the middle does not lose it. Its queries push every step to the interface. It also stores screenshots and patches and runs the daily re-checks.
 - **Firecrawl** finds pages that no link on the home page leads to, and says which ones have forms. That decides where the 40 page visits go.
 - **Daytona** is the only place where a stranger's code or page runs. Each audit gets a new sandbox that is deleted afterwards.
 - **Sentry** decides which errors are the same bug. In Heal it also supplies your real visitors' errors and stack traces, if you link your project. Faults in Anneal itself are reported there too, tagged `anneal_backend`.
-- **Anthropic** writes the patches. Its answers are treated as untrusted: they are checked, run in the sandbox and never pushed anywhere.
+- **AssemblyAI** LLM Gateway writes the patches. Its answers are treated as untrusted: they are checked, run in the sandbox and never pushed anywhere.
 
 ## Safety
 

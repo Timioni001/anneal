@@ -20,6 +20,7 @@ export const CATEGORIES = [
   "mixed_content",
   "api_error",
   "dead_button",
+  "security",
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -52,6 +53,8 @@ export const LIMITS = {
   llmTokensPerAudit: 250_000,
   slowPageMs: 6000,
   maxErrorsPerPage: 25,
+  /** Answers asked for again to see whether other sites may read them. */
+  maxCorsChecks: 5,
 } as const;
 
 /** What the browser saw go wrong, before Sentry groups it. */
@@ -65,7 +68,11 @@ export type RawErrorKind =
   | "broken_asset"
   | "mixed_content"
   | "slow"
-  | "dead_control";
+  | "dead_control"
+  | SecurityKind;
+
+export type SecurityKind =
+  "leaked_secret" | "exposed_file" | "exposed_data" | "readable_cookie" | "open_cors" | "open_admin";
 
 interface HttpExchange {
   method: string;
@@ -73,6 +80,16 @@ interface HttpExchange {
   status?: number;
   resourceType?: string;
   failure?: string;
+}
+
+export interface SecurityDetail {
+  /** Finds this kind of secret again. */
+  pattern?: string;
+  serviceRole?: boolean;
+  /** Field names that make an answer private. */
+  fields?: string[];
+  credentials?: boolean;
+  cookie?: string;
 }
 
 export interface RawError {
@@ -87,6 +104,8 @@ export interface RawError {
   exchange?: HttpExchange;
   /** The control that was pressed when this happened. */
   control?: ControlTarget;
+  /** What the repro test needs to recognise a security problem. Never the secret itself. */
+  security?: SecurityDetail;
   /** Seen in the sandbox copy of the repo, not on the live site. */
   onCopy?: boolean;
   /** Storage id of a picture taken at that moment. */

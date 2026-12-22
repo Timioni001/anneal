@@ -1,6 +1,4 @@
 "use node";
-import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { AuditError, requireEnv } from "./errors";
 
@@ -23,6 +21,8 @@ Rules for the diff:
 - Do not touch tests, test config, package.json, lockfiles, CI files or .env files. Add no dependencies.
 - If a file the page needs is missing and its content cannot be known, change the reference to it. Do not invent binary files.
 
+When the bug is a leaked secret, move the call that needs it to the server and read the key from an environment variable there. If the app has no server, remove the call that uses the key. Never write a secret in the diff's added lines, in the test or in the explanation.
+
 Rules for the regression test:
 - One self-contained file that imports { test, expect } from "@playwright/test".
 - Read the address from process.env.BASE_URL and open pages with it.
@@ -35,11 +35,28 @@ export type FixResult =
   /** retry is false when another attempt cannot help. */
   | { ok: false; reason: string; retry: boolean };
 
+/** Used when ASSEMBLYAI_MODEL is not set. Any gateway model that supports response_format works. */
+const DEFAULT_MODEL = "claude-opus-5-5";
+/** The gateway counts max_tokens against the account's limit per minute, so this stays close to what a patch needs. */
+const MAX_OUTPUT = 16_000;
+/** Node gives up on an answer whose headers take five minutes. */
+const MAX_WAIT_MS = 285_000;
+
+interface Message {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+interface Completion {
+  choices?: { message?: { content?: string | null }; finish_reason?: string | null }[];
+  usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number };
+}
+
 /** One conversation per finding. Each retry adds to it, so the model sees what its last patch did. */
 export class FixConversation {
-  private readonly client = new Anthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY"), maxRetries: 3 });
-  private readonly model = requireEnv("ANTHROPIC_MODEL");
-  private readonly messages: Anthropic.MessageParam[] = [];
+  private readonly key = requireEnv("ASSEMBLYAI_API_KEY");
+  private readonly model = process.env.ASSEMBLYAI_MODEL?.trim() || DEFAULT_MODEL;
+  private readonly url = `${process.env.ASSEMBLYAI_BASE_URL?.trim() || "https://llmgw.us.assemblyai.com"}/v1/chat/completions`;
+  private readonly messages: Message[] = [{ role: "system", content: SYSTEM }];
 
   constructor(
     private remaining: number,
@@ -50,60 +67,79 @@ export class FixConversation {
     this.messages.push({ role: "user", content: prompt });
     // Code averages a little over three characters per token, so this errs on the high side.
     const expectedInput = Math.ceil(JSON.stringify(this.messages).length / 3);
-    const maxTokens = Math.min(32_000, this.remaining - expectedInput);
+    const maxTokens = Math.min(MAX_OUTPUT, this.remaining - expectedInput);
     if (maxTokens < 6000)
       return { ok: false, retry: false, reason: "The audit used up its budget for writing patches." };
 
-    // Models before 4.6 take neither adaptive thinking nor these effort levels.
-    const legacy = /claude-3|-4-(0|1|5)(-|$)|-4-20\d\d/.test(this.model);
-    const { type, schema } = zodOutputFormat(Fix);
-    let message: Anthropic.Message;
-    try {
-      message = await this.client.messages
-        .stream(
-          {
-            model: this.model,
-            max_tokens: maxTokens,
-            system: SYSTEM,
-            messages: this.messages,
-            cache_control: { type: "ephemeral" },
-            output_config: { format: { type, schema }, ...(legacy ? {} : { effort: "high" as const }) },
-            ...(legacy ? {} : { thinking: { type: "adaptive" as const } }),
-          },
-          { timeout: timeoutMs, signal: AbortSignal.timeout(timeoutMs) },
-        )
-        .finalMessage();
-    } catch (error) {
-      if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
-        throw new AuditError("Anthropic refused ANTHROPIC_API_KEY. Check the key in the Convex environment variables.");
-      }
-      if (error instanceof Anthropic.NotFoundError) {
-        throw new AuditError("Anthropic does not know the model in ANTHROPIC_MODEL. Check its name.");
-      }
-      if (error instanceof Anthropic.APIUserAbortError || error instanceof Anthropic.APIConnectionTimeoutError) {
-        return { ok: false, retry: false, reason: "The model ran out of time while writing the patch." };
-      }
-      if (error instanceof Anthropic.RateLimitError || error instanceof Anthropic.InternalServerError) {
-        return { ok: false, retry: false, reason: "The model is overloaded right now." };
-      }
-      throw error;
-    }
-    const { usage } = message;
-    const spent = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + usage.output_tokens;
+    const answer = await this.send(maxTokens, Date.now() + Math.min(timeoutMs, MAX_WAIT_MS));
+    if (typeof answer === "string") return { ok: false, retry: false, reason: answer };
+    const { usage, choices } = answer;
+    const spent = usage?.total_tokens ?? (usage?.input_tokens ?? expectedInput) + (usage?.output_tokens ?? maxTokens);
     this.remaining -= spent;
     await this.onTokens(spent);
 
-    if (message.stop_reason === "refusal")
-      return { ok: false, retry: false, reason: "The model declined to work on this bug." };
-    if (message.stop_reason === "max_tokens")
+    const text = choices?.[0]?.message?.content ?? "";
+    const reason = choices?.[0]?.finish_reason ?? "";
+    if (/length|max_tokens/.test(reason))
       return { ok: false, retry: false, reason: "The patch was too long to finish." };
-    // Thinking blocks have to go back exactly as they came.
-    this.messages.push({ role: "assistant", content: message.content });
-    const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+    if (!text || /refusal|content_filter/.test(reason))
+      return { ok: false, retry: false, reason: "The model declined to work on this bug." };
+    this.messages.push({ role: "assistant", content: text });
     try {
       return { ok: true, fix: Fix.parse(JSON.parse(text)) };
     } catch {
       return { ok: false, retry: true, reason: "The answer did not have the expected shape." };
+    }
+  }
+
+  /** The completion, or a sentence that says why there is none. */
+  private async send(maxTokens: number, deadline: number): Promise<Completion | string> {
+    const schema = z.toJSONSchema(Fix);
+    delete schema.$schema;
+    const body = JSON.stringify({
+      model: this.model,
+      max_tokens: maxTokens,
+      messages: this.messages,
+      response_format: { type: "json_schema", json_schema: { name: "fix", strict: true, schema } },
+    });
+    for (let attempt = 0; ; attempt++) {
+      let response: Response;
+      let text: string;
+      try {
+        response = await fetch(this.url, {
+          method: "POST",
+          headers: { authorization: this.key, "content-type": "application/json" },
+          body,
+          signal: AbortSignal.timeout(Math.max(1000, deadline - Date.now())),
+        });
+        text = await response.text();
+      } catch (error) {
+        if ((error as Error).name === "TimeoutError") return "The model ran out of time while writing the patch.";
+        if (attempt < 2 && Date.now() + 5000 < deadline) {
+          await new Promise((done) => setTimeout(done, 2000));
+          continue;
+        }
+        return "AssemblyAI could not be reached.";
+      }
+      if (response.ok) return JSON.parse(text) as Completion;
+      const { status } = response;
+      if (status === 401 || status === 403)
+        throw new AuditError(
+          "AssemblyAI refused ASSEMBLYAI_API_KEY. Check the key in the Convex environment variables, and that the account may use LLM Gateway.",
+        );
+      if (status === 402) throw new AuditError("The AssemblyAI account has no credit left for LLM Gateway.");
+      if (status === 400 && /is not supported/.test(text))
+        throw new AuditError(
+          `AssemblyAI's LLM Gateway does not offer the model ${this.model}. Check ASSEMBLYAI_MODEL.`,
+        );
+      if (status !== 429 && status < 500) throw new Error(`AssemblyAI answered ${status}: ${text.slice(0, 500)}`);
+      // Limits are counted over the last minute, so waiting helps.
+      const wait = status === 429 ? 20_000 : 3000;
+      if (attempt >= 3 || Date.now() + wait + 30_000 > deadline)
+        return status === 429
+          ? "The AssemblyAI account reached its limit for this minute."
+          : "The model is overloaded right now.";
+      await new Promise((done) => setTimeout(done, wait));
     }
   }
 }

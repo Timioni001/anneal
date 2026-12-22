@@ -40,6 +40,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   mixed_content: "Insecure content",
   api_error: "API error",
   dead_button: "Dead button",
+  security: "Security",
 };
 export const OUTCOME_LABEL: Record<ControlOutcome, string> = {
   dead: "Does nothing",

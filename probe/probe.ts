@@ -21,6 +21,7 @@ import { isSameOrigin, looksStateChanging, normalizePageUrl } from "../shared/ur
 import type { ProbeConfig } from "./config";
 import { startEgressProxy, type EgressProxy } from "./egressProxy";
 import { listControls, Presser, settle, signature } from "./press";
+import { SecurityCheck } from "./security";
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const ASSETS = new Set(["image", "stylesheet", "script", "font", "media"]);
@@ -50,6 +51,17 @@ function stackHost(stack: string | undefined): string | undefined {
   return /\bhttps?:\/\/[^\s)]+/.exec(stack ?? "")?.[0];
 }
 
+const security = config.secure
+  ? new SecurityCheck({
+      origin: config.origin,
+      maxCorsChecks: config.maxCorsChecks,
+      emit: (error) => emit({ type: "security", error }),
+      allowed: (url) => isAllowedByRobots(config.robots, url),
+      throttle,
+      timeLeft,
+    })
+  : null;
+
 const isWrite = (method: string, url: string): boolean =>
   config.readOnly && !READ_METHODS.has(method) && !isConvexHttpRead(method, url);
 
@@ -74,6 +86,7 @@ async function visit(
   };
   const refused = (target: string): boolean => proxy.refused.has(new URL(target).hostname);
 
+  const readAll = security?.watch(page, url);
   await page.route("**/*", async (route) => {
     const request = route.request();
     if (isWrite(request.method(), request.url())) blockedWrites++;
@@ -223,6 +236,7 @@ async function visit(
         .catch(() => null);
       if (shot) result.screenshot = file;
     }
+    await readAll?.();
     await page.close().catch(() => {});
   }
   return { result, links, controls };
@@ -443,6 +457,8 @@ async function main(): Promise<void> {
         if (!linkedFrom.has(clean)) linkedFrom.set(clean, url);
       }
     }
+    // Before the buttons, so a long list of them cannot use up its time.
+    if (security) emit({ type: "secured", complete: await security.ask(context, [...opened.keys()]) });
     await pressAll(context);
     const linksChecked = await checkLinks(context, linkedFrom);
     emit({ type: "done", linksChecked, refusedHosts: [...proxy.refused] });

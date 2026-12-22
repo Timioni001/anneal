@@ -1,66 +1,32 @@
-import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProbeConfig } from "../../probe/config";
 // @ts-expect-error a plain script without types
 import { render } from "../../scripts/embed-probe.mjs";
-import { SANDBOX_FILES } from "../../shared/generated/sandboxFiles";
-import { buildReproTest } from "../../shared/reproTest";
-import { parseRobots } from "../../shared/robots";
 import type { ControlResult } from "../../shared/press";
 import type { PageResult, RawError } from "../../shared/types";
-import { startBrokenSite } from "./site";
+import { makeWork, runProbe, verdict } from "./run";
+import { startBrokenSite, type Site } from "./site";
 
-const run = promisify(execFile);
-// Inside node_modules so the scripts resolve playwright, as they do in a sandbox.
-mkdirSync("node_modules/.cache", { recursive: true });
-const work = mkdtempSync(resolve("node_modules/.cache/probe-"));
-let site: Awaited<ReturnType<typeof startBrokenSite>>;
+const work = makeWork();
+let site: Site;
+const probe = (over: Partial<ProbeConfig>, name: string) => runProbe(site, work, name, over);
 const pages = new Map<string, PageResult>();
 const links: RawError[] = [];
 const controls = new Map<string, ControlResult>();
 const pressed: RawError[] = [];
 const listed: ControlResult[] = [];
 
-async function probe(over: Partial<ProbeConfig>, outDir: string): Promise<Record<string, unknown>[]> {
-  const config: ProbeConfig = {
-    origin: site.origin,
-    urls: [],
-    outDir,
-    readOnly: true,
-    press: false,
-    maxControls: 60,
-    maxControlsPerPage: 40,
-    allowHosts: [site.host],
-    robots: parseRobots("User-agent: *\nDisallow: /secret"),
-    intervalMs: 300,
-    maxMs: 80_000,
-    maxLinkChecks: 5,
-    slowPageMs: 6000,
-    maxErrorsPerPage: 25,
-    ...over,
-  };
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, "config.json"), JSON.stringify(config));
-  await run("node", [join(work, "probe.mjs"), join(outDir, "config.json")]);
-  return readFileSync(join(outDir, "results.jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
-}
-
 beforeAll(async () => {
-  for (const [name, text] of Object.entries(SANDBOX_FILES)) writeFileSync(join(work, name), text);
   site = await startBrokenSite();
   const paths = ["/", "/crash", "/api-page", "/image", "/logs", "/writes", "/clean", "/gone", "/private"];
   const at = (names: string[]) => names.map((p) => site.origin + p);
   const [plain, react, buttons, unverified] = await Promise.all([
-    probe({ urls: at(paths) }, join(work, "a")),
-    probe({ urls: at(["/react"]), press: true }, join(work, "c")),
-    probe({ urls: at(["/controls"]), press: true }, join(work, "d")),
-    probe({ urls: at(["/controls"]) }, join(work, "e")),
+    probe({ urls: at(paths) }, "a"),
+    probe({ urls: at(["/react"]), press: true }, "c"),
+    probe({ urls: at(["/controls"]), press: true }, "d"),
+    probe({ urls: at(["/controls"]) }, "e"),
   ]);
   for (const line of [...react, ...buttons]) {
     if (line.type !== "control") continue;
@@ -128,45 +94,20 @@ describe("probe", () => {
   });
   it("refuses a private host that is not allowed", async () => {
     const before = site.seen.length;
-    await probe({ urls: [`${site.origin}/`], allowHosts: [] }, join(work, "b"));
+    await probe({ urls: [`${site.origin}/`], allowHosts: [] }, "b");
     expect(site.seen.length).toBe(before);
   });
 });
 
 describe("reproduction tests", () => {
-  const verdict = async (errors: RawError[]) => {
-    const dir = mkdtempSync(join(work, "repro-"));
-    errors.forEach((error, i) =>
-      writeFileSync(
-        join(dir, `f${i}.spec.js`),
-        buildReproTest({
-          kind: error.kind,
-          category: error.category,
-          origin: site.origin,
-          pagePath: new URL(error.pageUrl).pathname,
-          message: error.message,
-          slowMs: 6000,
-          ...(error.control ? { control: error.control } : {}),
-          ...(error.exchange ? { resourceUrl: error.exchange.url } : {}),
-        }),
-      ),
-    );
-    const { stdout } = await run(
-      "npx",
-      ["playwright", "test", "-c", join(work, "playwright.config.mjs"), "--trace", "off", "--workers", "4"],
-      { env: { ...process.env, ANNEAL_TESTS: dir, HTTPS_PROXY: "", BASE_URL: site.origin } },
-    ).catch((error: { stdout: string }) => error);
-    const text = stdout.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "");
-    return { text, assertions: text.match(/^ {4}(Error: )?.*expect\(/gm)?.length ?? 0 };
-  };
   it("fail while the bug exists and pass once it is fixed", async () => {
     const errors = [...[...pages.values()].flatMap((p) => p.errors), ...links, ...pressed];
     expect(errors.length).toBe(12);
-    const broken = await verdict(errors);
+    const broken = await verdict(site, work, errors);
     expect(broken.text).toMatch(/12 failed/);
     // Each one failed on its own assertion, not because the test could not run.
     expect(broken.assertions).toBe(12);
     site.fix();
-    expect((await verdict(errors)).text).toMatch(/12 passed/);
+    expect((await verdict(site, work, errors)).text).toMatch(/12 passed/);
   }, 90_000);
 });

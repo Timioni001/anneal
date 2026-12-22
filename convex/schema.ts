@@ -28,6 +28,8 @@ export default defineSchema({
     verificationStatus: vVerification,
     verificationMessage: v.optional(v.string()),
     lastScore: v.optional(v.number()),
+    /** The score with the security findings in it. Only the owner gets this one. */
+    ownerScore: v.optional(v.number()),
     recheckSchedule: v.optional(vRecheck),
     /** Anonymous id of the browser that added the site. It works like a password, so no query returns it. */
     clientId: v.string(),
@@ -59,6 +61,17 @@ export default defineSchema({
     findingCounts: vSeverityCounts,
     verifiedCount: v.number(),
     comparison: v.optional(vComparison),
+    /** The security check asked everything, so a missing problem here is a fixed problem. */
+    secured: v.optional(v.boolean()),
+    /** The same numbers with the security findings in them. Set only when there are any. */
+    ownerView: v.optional(
+      v.object({
+        findingCounts: vSeverityCounts,
+        verifiedCount: v.number(),
+        score: v.optional(v.number()),
+        comparison: v.optional(vComparison),
+      }),
+    ),
     /** Raw probe output, kept between phases and deleted when the audit ends. */
     rawStorageId: v.optional(v.id("_storage")),
     robotsTxt: v.optional(v.string()),

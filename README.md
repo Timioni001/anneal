@@ -4,7 +4,7 @@ Your AI says it's done. Anneal presses every button to check.
 
 Anneal uses your web app the way a visitor would, finds what breaks and what does nothing, and hands you a fix it has already tested. A button that does nothing throws no error, so most teams learn about it from a visitor. Anneal finds it first, in a real browser and by fixed rules.
 
-- **Watch** needs only a URL. It maps the site, opens up to 40 pages in a real browser and reports what breaks. Once you verify that the site is yours, it also presses every button, and stops anything a button tries to save or send. Every finding has steps, a screenshot and a Playwright test that fails while the bug exists.
+- **Watch** needs only a URL. It maps the site, opens up to 40 pages in a real browser and reports what breaks. Once you verify that the site is yours, it also presses every button, and stops anything a button tries to save or send, and checks what the site gives away: leaked secret keys, open files, private data and unlocked admin pages. Only you can see those results. Every finding has steps, a screenshot and a Playwright test that fails while the bug exists.
 - **Heal** also needs a public GitHub repo. It runs the repo in a sandbox, presses the buttons there if the live site is not verified, reproduces each bug, writes a patch and marks it verified only when the bug's test passes and the repo's own tests still do.
 
 [API.md](API.md) lists the functions a client can call. [ARCHITECTURE.md](ARCHITECTURE.md) explains the pipeline and what each service is for.
@@ -21,18 +21,17 @@ npm run dev           # in a second terminal: the interface on http://localhost:
 
 Set these on the Convex deployment, not in a local file, with `npx convex env set NAME`:
 
-| Name                      | What it is                                                 |
-| ------------------------- | ---------------------------------------------------------- |
-| `FIRECRAWL_API_KEY`       | Firecrawl API key                                          |
-| `DAYTONA_API_KEY`         | Daytona API key, allowed to create snapshots and sandboxes |
-| `SENTRY_DSN`              | DSN of the Sentry project that receives findings           |
-| `SENTRY_AUTH_TOKEN`       | Sentry token with `org:read` and `event:read`              |
-| `SENTRY_ORG`              | Slug of your Sentry org                                    |
-| `SENTRY_FINDINGS_PROJECT` | Slug of the project behind the DSN                         |
-| `ANTHROPIC_API_KEY`       | Anthropic API key, needed for Heal                         |
-| `ANTHROPIC_MODEL`         | Name of the model that writes patches                      |
+| Name                      | What it is                                                          |
+| ------------------------- | ------------------------------------------------------------------- |
+| `FIRECRAWL_API_KEY`       | Firecrawl API key                                                   |
+| `DAYTONA_API_KEY`         | Daytona API key, allowed to create snapshots and sandboxes          |
+| `SENTRY_DSN`              | DSN of the Sentry project that receives findings                    |
+| `SENTRY_AUTH_TOKEN`       | Sentry token with `org:read` and `event:read`                       |
+| `SENTRY_ORG`              | Slug of your Sentry org                                             |
+| `SENTRY_FINDINGS_PROJECT` | Slug of the project behind the DSN                                  |
+| `ASSEMBLYAI_API_KEY`      | AssemblyAI key. Its LLM Gateway writes the patches, needed for Heal |
 
-Optional: `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
+Optional: `ASSEMBLYAI_MODEL` picks another LLM Gateway model for patches. `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
 
 The first audit on a new Daytona account builds a browser image. That takes a few minutes and happens once.
 
@@ -47,13 +46,13 @@ This runs a real audit on your deployment and prints each step and finding. With
 
 ## Tests
 
-| Command                                             | What it covers                                                                                    |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `npm test`                                          | URL safety, robots.txt, what may be pressed, grouping, scoring, diffs, and the Convex functions   |
-| `npm run test:probe`                                | The browser probe, button presses and repro tests, against a small broken site and a React app    |
-| `npm run test:pipeline`                             | A whole Heal audit on a local Convex, with stand-ins for Firecrawl, Daytona, Sentry and Anthropic |
-| `npm run test:ui`                                   | The interface at six screen sizes, plus accessibility checks                                      |
-| `npm run lint`, `npm run typecheck`, `npm run knip` | Static checks                                                                                     |
+| Command                                             | What it covers                                                                                     |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `npm test`                                          | URL safety, robots.txt, what may be pressed, grouping, scoring, diffs, and the Convex functions    |
+| `npm run test:probe`                                | The browser probe, button presses and repro tests, against a small broken site and a React app     |
+| `npm run test:pipeline`                             | A whole Heal audit on a local Convex, with stand-ins for Firecrawl, Daytona, Sentry and AssemblyAI |
+| `npm run test:ui`                                   | The interface at six screen sizes, plus accessibility checks                                       |
+| `npm run lint`, `npm run typecheck`, `npm run knip` | Static checks                                                                                      |
 
 `test:pipeline` checks Anneal's code. It does not check the four services. It runs repo commands on your machine and writes to `/opt/anneal`, so use a container.
 

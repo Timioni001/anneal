@@ -23,23 +23,25 @@ All of them update live when you subscribe.
 
 | Function                | Arguments                                              | Returns                                                                      |
 | ----------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `audits.getAudit`       | `auditId?` or `shareSlug?`                             | The audit, or `null`                                                         |
+| `audits.getAudit`       | `auditId?` or `shareSlug?`, `clientId?`                | The audit, or `null`                                                         |
 | `audits.listSteps`      | `auditId`, `order?: "asc" \| "desc"`, `paginationOpts` | A page of log lines in time order                                            |
 | `audits.listRoutes`     | `auditId`                                              | Up to 40 pages in the order they are opened                                  |
 | `audits.listControls`   | `auditId`                                              | Up to 120 buttons and other controls, with the `outcome` of pressing each    |
-| `audits.listFindings`   | `auditId`                                              | Up to 100 findings, worst first, without traces or patches                   |
-| `audits.getFinding`     | `findingId`                                            | One finding with evidence, screenshot URL, tests, trace and patch, or `null` |
-| `audits.listAudits`     | `siteId`, `limit?` (30, at most 100)                   | The site's audits, newest first                                              |
-| `audits.getRegressions` | `siteId`                                               | Up to 100 bugs with `state: "open" \| "fixed" \| "reappeared"`               |
+| `audits.listFindings`   | `auditId`, `clientId?`                                 | Up to 100 findings, worst first, without traces or patches                   |
+| `audits.getFinding`     | `findingId`, `clientId?`                               | One finding with evidence, screenshot URL, tests, trace and patch, or `null` |
+| `audits.listAudits`     | `siteId`, `limit?` (30, at most 100), `clientId?`      | The site's audits, newest first                                              |
+| `audits.getRegressions` | `siteId`, `clientId?`                                  | Up to 100 bugs with `state: "open" \| "fixed" \| "reappeared"`               |
 | `sites.getSite`         | `siteId`, `clientId?`                                  | The site, or `null`. `canManage` says whether this client may change it.     |
 | `sites.listSites`       | `clientId`                                             | Sites this client added, newest first                                        |
 
+Security findings are private. Pass the `clientId` that added the site to get them, and the counts and score that include them. Without it they are left out as if they did not exist. The report never holds them.
+
 ## Actions
 
-| Function                      | Arguments   | Returns                                                              |
-| ----------------------------- | ----------- | -------------------------------------------------------------------- |
-| `reports.getPatchDownloadUrl` | `findingId` | A URL for the patch file, or `null`                                  |
-| `reports.getAuditReport`      | `auditId`   | The audit with its pages, controls, findings and steps in one object |
+| Function                      | Arguments                | Returns                                                              |
+| ----------------------------- | ------------------------ | -------------------------------------------------------------------- |
+| `reports.getPatchDownloadUrl` | `findingId`, `clientId?` | A URL for the patch file, or `null`                                  |
+| `reports.getAuditReport`      | `auditId`                | The audit with its pages, controls, findings and steps in one object |
 
 ## Values
 
@@ -55,6 +57,6 @@ All of them update live when you subscribe.
 const siteId = await client.mutation(api.sites.createSite, { url: "https://example.com", clientId });
 const { auditId, shareSlug } = await client.mutation(api.audits.startAudit, { siteId, mode: "watch", clientId });
 
-const audit = useQuery(api.audits.getAudit, { shareSlug });
-const findings = useQuery(api.audits.listFindings, { auditId });
+const audit = useQuery(api.audits.getAudit, { shareSlug, clientId });
+const findings = useQuery(api.audits.listFindings, { auditId, clientId });
 ```

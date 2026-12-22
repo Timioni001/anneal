@@ -18,6 +18,14 @@ const EXAMPLE_BUTTONS = [
   ["Export", "breaks"],
 ] as const;
 
+/** What the security check looks for, in the owner's words. */
+const GIVEN_AWAY = [
+  ["Secret keys", "A Stripe, OpenAI or database key inside a file every visitor downloads."],
+  ["Private data", "People's phone numbers, addresses or password hashes in an answer sent before anyone signs in."],
+  ["Open files", "An .env file or git folder that opens in any browser."],
+  ["Unlocked doors", "An admin page with no sign-in, or an API any website may read as your visitor."],
+] as const;
+
 const PROMISES = [
   {
     icon: MousePointerClick,
@@ -158,6 +166,26 @@ export default function Home() {
             </Card>
           </li>
         </ol>
+      </section>
+
+      <section aria-labelledby="given-away" className="shell mt-20 grid gap-10 sm:mt-28 lg:grid-cols-[1fr_1.6fr]">
+        <div>
+          <h2 id="given-away" className="text-title">
+            It checks what your site gives away
+          </h2>
+          <p className="mt-4 max-w-prose text-ink-2">
+            Runs once you prove the site is yours. It only reads, it never attacks, and the results stay out of links
+            you share.
+          </p>
+        </div>
+        <dl className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
+          {GIVEN_AWAY.map(([title, text]) => (
+            <div key={title} className="border-t-2 border-ink pt-4">
+              <dt className="text-heading">{title}</dt>
+              <dd className="mt-2 text-ink-2">{text}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
       <section aria-labelledby="careful" className="shell mt-20 grid gap-10 sm:mt-28 lg:grid-cols-[1fr_1.6fr]">

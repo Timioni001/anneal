@@ -5,7 +5,7 @@ import { LIMITS } from "../shared/types";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
-import { randomToken, requireOwnSite, userError } from "./access";
+import { isOwner, randomToken, requireOwnSite, userError } from "./access";
 import { enforceLimit } from "./limits";
 import {
   vFindingDetail,
@@ -123,9 +123,9 @@ export const recheckSite = internalMutation({
 
 /** By id or by share link. Anyone with the link can watch. */
 export const getAudit = query({
-  args: { auditId: v.optional(v.id("audits")), shareSlug: v.optional(v.string()) },
+  args: { auditId: v.optional(v.id("audits")), shareSlug: v.optional(v.string()), clientId: v.optional(v.string()) },
   returns: v.union(vPublicAudit, v.null()),
-  handler: async (ctx, { auditId, shareSlug }) => {
+  handler: async (ctx, { auditId, shareSlug, clientId }) => {
     const audit = auditId
       ? await ctx.db.get("audits", auditId)
       : shareSlug
@@ -134,20 +134,21 @@ export const getAudit = query({
             .withIndex("by_slug", (q) => q.eq("shareSlug", shareSlug))
             .unique()
         : null;
-    return audit ? publicAudit(audit) : null;
+    return audit ? publicAudit(audit, await isOwner(ctx, audit.siteId, clientId)) : null;
   },
 });
 
 export const listAudits = query({
-  args: { siteId: v.id("sites"), limit: v.optional(v.number()) },
+  args: { siteId: v.id("sites"), limit: v.optional(v.number()), clientId: v.optional(v.string()) },
   returns: v.array(vPublicAudit),
-  handler: async (ctx, { siteId, limit }) => {
+  handler: async (ctx, { siteId, limit, clientId }) => {
     const audits = await ctx.db
       .query("audits")
       .withIndex("by_site", (q) => q.eq("siteId", siteId))
       .order("desc")
       .take(Math.max(1, Math.min(limit ?? 30, 100)));
-    return audits.map(publicAudit);
+    const owner = await isOwner(ctx, siteId, clientId);
+    return audits.map((audit) => publicAudit(audit, owner));
   },
 });
 
@@ -195,23 +196,27 @@ export const listControls = query({
 
 /** Worst first. Large fields such as traces and patches come from getFinding. */
 export const listFindings = query({
-  args: { auditId: v.id("audits") },
+  args: { auditId: v.id("audits"), clientId: v.optional(v.string()) },
   returns: v.array(vFindingSummary),
-  handler: async (ctx, { auditId }) => {
+  handler: async (ctx, { auditId, clientId }) => {
+    const audit = await ctx.db.get("audits", auditId);
+    if (!audit) return [];
+    const owner = await isOwner(ctx, audit.siteId, clientId);
     const findings = await ctx.db
       .query("findings")
       .withIndex("by_audit", (q) => q.eq("auditId", auditId))
       .take(LIMITS.maxFindings);
-    return findings.map(findingSummary);
+    return findings.filter((finding) => owner || finding.category !== "security").map(findingSummary);
   },
 });
 
 export const getFinding = query({
-  args: { findingId: v.id("findings") },
+  args: { findingId: v.id("findings"), clientId: v.optional(v.string()) },
   returns: v.union(vFindingDetail, v.null()),
-  handler: async (ctx, { findingId }) => {
+  handler: async (ctx, { findingId, clientId }) => {
     const finding = await ctx.db.get("findings", findingId);
     if (!finding) return null;
+    if (finding.category === "security" && !(await isOwner(ctx, finding.siteId, clientId))) return null;
     return {
       ...findingSummary(finding),
       evidence: finding.evidence,
@@ -228,14 +233,15 @@ export const getFinding = query({
 });
 
 export const getRegressions = query({
-  args: { siteId: v.id("sites") },
+  args: { siteId: v.id("sites"), clientId: v.optional(v.string()) },
   returns: v.array(vPublicRegression),
-  handler: async (ctx, { siteId }) => {
+  handler: async (ctx, { siteId, clientId }) => {
+    const owner = await isOwner(ctx, siteId, clientId);
     const rows = await ctx.db
       .query("regressions")
       .withIndex("by_site", (q) => q.eq("siteId", siteId))
       .order("desc")
       .take(100);
-    return rows.map(publicRegression);
+    return rows.filter((row) => owner || row.category !== "security").map(publicRegression);
   },
 });

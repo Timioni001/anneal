@@ -45,6 +45,7 @@ export const run = internalAction({
             urls: routes.map((route) => route.url),
             readOnly: true,
             press: site.ownerVerified,
+            secure: site.ownerVerified,
             allowHosts: [],
             robots: parseRobots(audit.robotsTxt ?? ""),
             maxMs: LIMITS.probePhaseMs,
@@ -90,6 +91,15 @@ export const run = internalAction({
           await log(
             `Found ${output.controls} buttons and did not press them. Anneal does that once you verify that the site is yours`,
           );
+        // The log is public, so it never says what the check found.
+        if (site.ownerVerified)
+          await log(
+            output.secured
+              ? "Checked for leaked keys, open files and private data. Only the owner sees that result"
+              : "The security check ran out of time",
+            output.secured ? "info" : "warn",
+          );
+        if (output.secured) await ctx.runMutation(internal.pipeline.setSecured, { auditId });
         const raw = await ctx.storage.store(new Blob([JSON.stringify(output)], { type: "application/json" }));
         await ctx.runMutation(internal.pipeline.saveRaw, { auditId, rawStorageId: raw });
       } finally {

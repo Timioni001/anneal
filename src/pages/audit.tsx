@@ -80,6 +80,7 @@ function FindingRow({ finding, slug }: { finding: Finding; slug: string }) {
             <span className="text-sm text-ink-2">
               {finding.occurrences > 1 ? `Seen ${finding.occurrences} times` : "Seen once"}
               {finding.thirdParty ? ", third party" : ""}
+              {finding.category === "security" ? ", only you can see this" : ""}
             </span>
           </span>
         </span>
@@ -182,7 +183,9 @@ function Buttons({
             <span className="block font-medium">
               Anneal found {plural(count("listed"), "button")} and pressed none.
             </span>
-            <span className="text-ink-2">It presses buttons only on sites whose owner has verified them.</span>
+            <span className="text-ink-2">
+              Once you prove the site is yours, it presses them and checks for leaked keys and private data.
+            </span>
           </p>
           <LinkButton href={`/s/${audit.siteId}?tab=settings`} variant="primary">
             Verify this site
@@ -299,7 +302,7 @@ type Tab = "findings" | "buttons" | "pages" | "activity";
 function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
   const running = isRunning(audit.status);
   const auditId: Id<"audits"> = audit._id;
-  const findings = useQuery(api.audits.listFindings, { auditId });
+  const findings = useQuery(api.audits.listFindings, { auditId, clientId: clientId() });
   const routes = useQuery(api.audits.listRoutes, { auditId });
   const controls = useQuery(api.audits.listControls, { auditId });
   const [params, setParams] = useSearchParams();
@@ -387,6 +390,8 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
         <Changes audit={audit} />
         <p className="px-1 text-sm text-ink-2">
           Anyone with this link can see the findings, including error traces and patches.
+          {audit.isOwner &&
+            " Security findings are the exception: only this browser sees them, and the report leaves them out."}
         </p>
       </aside>
     </div>
@@ -394,7 +399,7 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
 }
 
 export default function Audit({ slug }: { slug: string }) {
-  const audit = useQuery(api.audits.getAudit, { shareSlug: slug });
+  const audit = useQuery(api.audits.getAudit, { shareSlug: slug, clientId: clientId() });
   useTitle(audit ? `Audit of ${hostOf(audit.siteUrl)}` : "Audit");
   if (audit === undefined) {
     return (

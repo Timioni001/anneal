@@ -35,6 +35,16 @@ const bundle = async (fixed: boolean) =>
 
 /** A few deliberately broken pages, served only while the tests run. */
 export async function startBrokenSite() {
+  // Put together here, so no scanner takes the test for a real leak.
+  const key = ["sk", "live", "51HqT9bKx2LmN8pQr4VwZ7cD"].join("_");
+  const role = (name: string) =>
+    [
+      { alg: "HS256", typ: "JWT" },
+      { iss: "supabase", role: name },
+    ]
+      .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+      .join(".") + ".k3Jd8sLq0ZpXw7Rt5YhNb2Vc";
+  const people = [1, 2, 3].map((id) => ({ id, email: `p${id}@mail.test`, phone: `+4420000000${id}` }));
   const seen: { method: string; url: string }[] = [];
   let fixed = false;
   const [broken, repaired] = await Promise.all([bundle(false), bundle(true)]);
@@ -71,11 +81,37 @@ export async function startBrokenSite() {
           ${fixed ? `on("dead", () => { document.body.append("welcome"); });` : ""}
         </script>`),
     "/react": () => `<!doctype html><title>React</title><div id="root"></div><script src="/app.js"></script>`,
+    "/shop": () => html(`<script src="/shop.js"></script><script>fetch("/api/people"); fetch("/api/team")</script>`),
+    "/admin": () =>
+      html(
+        fixed
+          ? "<h1>Sign in</h1>"
+          : "<h1>Orders this week</h1><table><tr><th>Order</th><th>Total</th></tr><tr><td>1042</td><td>£18.00</td></tr></table>",
+      ),
     "/ok.json": () => "{}",
   };
   const server = http.createServer((req, res) => {
     seen.push({ method: req.method!, url: req.url! });
     const path = req.url!.split("?")[0]!;
+    // The public key belongs in the page. Only the other two are leaks.
+    if (path === "/shop.js")
+      return void res.end(
+        `const anon="${role("anon")}";${fixed ? "" : `const a="${key}",b="${role("service_role")}";`}`,
+      );
+    if (path === "/api/people") {
+      const open = {
+        "access-control-allow-origin": req.headers.origin ?? "",
+        "access-control-allow-credentials": "true",
+      };
+      res.writeHead(200, { "content-type": "application/json", ...(fixed ? {} : open) });
+      return void res.end(JSON.stringify(fixed ? people.map(({ id }) => ({ id })) : { rows: people }));
+    }
+    // Names and emails of a team are public on purpose.
+    if (path === "/api/team") return void res.end(JSON.stringify(people.map(({ id, email }) => ({ id, email }))));
+    if (path === "/.env" && !fixed) return void res.end(`DATABASE_URL=postgres://a\nVITE_NAME=shop\n`);
+    if (path === "/.env.local") return void res.writeHead(200, { "content-type": "text/html" }).end(html("home"));
+    if (path === "/shop")
+      res.setHeader("set-cookie", [`session=8f14e45fceea167a5a36; Path=/${fixed ? "; HttpOnly" : ""}`, "theme=dark"]);
     if (path === "/api/items") return void res.writeHead(500).end("no");
     if (path === "/private") return void res.writeHead(302, { location: "http://169.254.169.254/" }).end();
     if (path === "/gone" && fixed) return void res.writeHead(200, { "content-type": "text/html" }).end(html("back"));
@@ -92,7 +128,10 @@ export async function startBrokenSite() {
     origin: `http://localhost:${port}`,
     host: `localhost:${port}`,
     seen,
+    secrets: [key, role("service_role")],
     fix: () => (fixed = true),
     close: () => server.close(),
   };
 }
+
+export type Site = Awaited<ReturnType<typeof startBrokenSite>>;

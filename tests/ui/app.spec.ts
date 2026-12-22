@@ -132,7 +132,7 @@ for (const theme of ["light", "dark"]) {
 
 test("explains a bad address and a private one before sending anything", async ({ page }) => {
   await page.goto("/");
-  const url = page.getByLabel("Your site");
+  const url = page.getByLabel("Your site", { exact: true });
   await page.getByRole("button", { name: "Start Watch audit" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(url).toBeFocused();
@@ -156,9 +156,9 @@ test("shows a verified fix with its patch, and moves between findings", async ({
   await page.getByRole("button", { name: "Download patch" }).click();
   expect((await downloading).suggestedFilename()).toMatch(/\.patch$/);
   await page.getByRole("link", { name: "Next" }).click();
-  await expect(page.getByText("2 of 5")).toBeVisible();
+  await expect(page.getByText("3 of 5")).toBeVisible();
   await page.goBack();
-  await expect(page.getByText("1 of 5")).toBeVisible();
+  await expect(page.getByText("2 of 5")).toBeVisible();
 });
 
 test("keeps the chosen tab in the address, by keyboard too", async ({ page }) => {
@@ -221,6 +221,27 @@ test("hides controls from someone who only has the link", async ({ page }) => {
   await page.goto(audit);
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Run it again" })).toHaveCount(0);
+});
+
+test("shows security findings to the owner and not to someone with the link", async ({ page }) => {
+  const { audit } = await findPaths(page);
+  await page.goto(audit);
+  const leak = page.getByRole("link", { name: /Stripe secret key/ });
+  await expect(leak).toContainText("only you can see this");
+  const mine = parseInt(await page.locator("h1").innerText());
+  await leak.click();
+  await expect(page.getByText("Only you can see this")).toBeVisible();
+  await expect(page.getByText("switch the old one off")).toBeVisible();
+  const finding = page.url();
+
+  await page.addInitScript(() => localStorage.setItem("anneal-client", "somebody-else-0123456789"));
+  await page.goto(finding);
+  await expect(page.getByRole("heading", { name: "This finding does not exist" })).toBeVisible();
+  await page.goto(audit);
+  await expect(page.getByRole("link", { name: /TypeError/ })).toBeVisible();
+  await expect(leak).toHaveCount(0);
+  // The number in the headline must not give it away either.
+  expect(parseInt(await page.locator("h1").innerText())).toBe(mine - 1);
 });
 
 test("remembers the theme", async ({ page }) => {

@@ -1,4 +1,15 @@
-import { Bomb, FileX, Gauge, LockOpen, PointerOff, ServerCrash, Unlink, WifiOff, type LucideIcon } from "lucide-react";
+import {
+  Bomb,
+  FileX,
+  Gauge,
+  LockOpen,
+  PointerOff,
+  ServerCrash,
+  ShieldAlert,
+  Unlink,
+  WifiOff,
+  type LucideIcon,
+} from "lucide-react";
 import type { Category } from "@shared/types";
 import { cx } from "./ui";
 
@@ -11,6 +22,7 @@ const ICONS: Record<Category, LucideIcon> = {
   mixed_content: LockOpen,
   api_error: ServerCrash,
   dead_button: PointerOff,
+  security: ShieldAlert,
 };
 
 /** Solid black tile with the glyph cut out of it. */

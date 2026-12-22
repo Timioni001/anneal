@@ -8,6 +8,9 @@ export interface ProbeConfig {
   readOnly: boolean;
   /** Press the controls. Only set when the owner proved the site is theirs. */
   press: boolean;
+  /** Look for leaked keys, open files and private data. Same condition as press. */
+  secure: boolean;
+  maxCorsChecks: number;
   maxControls: number;
   maxControlsPerPage: number;
   /** host:port pairs that skip the private network check. Only set for a repo running in the sandbox. */
