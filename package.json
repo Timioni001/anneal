@@ -2,7 +2,7 @@
   "name": "anneal",
   "private": true,
   "version": "0.1.0",
-  "description": "Breeds faster versions of a web app, tests each one in a real browser and hands over the winner as a patch.",
+  "description": "Breeds new versions of a web app, tests each one in a real browser and hands over the winner as a patch.",
   "type": "module",
   "scripts": {
     "dev": "vite",

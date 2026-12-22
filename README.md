@@ -1,10 +1,10 @@
 # Anneal
 
-Your app rewrites itself until it loads faster.
+Software that evolves itself.
 
-Give Anneal a public GitHub repo. It breeds new versions of the app on cloud machines, opens each one in a real browser on a slow phone, presses the buttons, and destroys every version that changed anything a visitor could notice. The fast ones combine and go on. At the end the winner races the original on a new machine, and you get the times and a patch.
+Give Anneal a public GitHub repo. It breeds new versions of the app on cloud machines, opens each one in a real browser on a slow phone, presses the buttons, and destroys every version that changed anything a visitor could notice. The better ones combine and go on. At the end the winner races the original on a new machine, and you get the times and a patch.
 
-- **Evolve** needs only a repo that builds and starts without secret settings. Some changes are fixed recipes, such as shrinking images to the size they are shown at. Others are code written by Claude from what the browser measured. No repo at hand? There is an example shop to try.
+- **Evolve** needs only a repo that builds and starts without secret settings. Some changes are fixed recipes, such as shrinking images to the size they are shown at. Others are code written by Claude from what the browser measured.
 - **Health check** needs only a URL. It opens a live site, finds buttons that do nothing and pages that break, and gives each problem a test. With a repo it also writes fixes and runs them against that test.
 
 [API.md](API.md) lists the functions a client can call. [ARCHITECTURE.md](ARCHITECTURE.md) explains the pipeline and what each service is for.

@@ -264,7 +264,7 @@ function headline(run: Run, waiting: number): string {
   if (run.status === "done" && !run.bestId) return "Nothing clearly faster was found";
   if (proof?.problem) return "The winner failed the last check";
   if (proof) return `${seconds(proof.before.lcp)} is now ${seconds(proof.after.lcp)}`;
-  if (run.status === "done") return "A faster version, not yet proved";
+  if (run.status === "done") return "A better version, not yet proved";
   if (base && bestSpeed) return `${seconds(base.lcp)} is down to ${seconds(bestSpeed.lcp)}`;
   return base ? `${seconds(base.lcp)} to beat` : "Evolving";
 }

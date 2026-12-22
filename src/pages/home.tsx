@@ -1,14 +1,12 @@
 import { useQuery } from "convex/react";
-import { ArrowRight, GitPullRequestClosed, Repeat2, ServerCog, Wallet } from "lucide-react";
+import { GitPullRequestClosed, Repeat2, ServerCog, Wallet } from "lucide-react";
 import { Link } from "wouter";
 import { api } from "@convex/_generated/api";
 import { IconTile } from "@/components/category-icon";
 import { EvolveForm } from "@/components/evolve-form";
 import { HeatPanel } from "@/components/heat-panel";
 import { RunCard } from "@/components/run-card";
-import { Card } from "@/components/ui";
 import { clientId } from "@/lib/client";
-import { seconds, size } from "@/lib/evolve";
 import { useTitle } from "@/lib/use-title";
 
 const STEPS = [
@@ -48,60 +46,10 @@ const LIMITS = [
   },
   {
     icon: Wallet,
-    title: "Speed only, for now",
-    text: "It evolves an app to load faster. Other goals would need other judges.",
+    title: "One goal so far",
+    text: "Today the versions are scored on how soon the page is ready to use.",
   },
 ];
-
-function Example() {
-  const run = useQuery(api.evolution.exampleRun);
-  if (!run?.proof) return null;
-  const { before, after } = run.proof;
-  const rows = [
-    ["Main content shows", seconds(before.lcp), seconds(after.lcp)],
-    ["First paint", seconds(before.fcp), seconds(after.fcp)],
-    ["Download", size(before.bytes), size(after.bytes)],
-  ];
-  return (
-    <section aria-labelledby="example" className="shell mt-20 grid items-center gap-8 sm:mt-28 lg:grid-cols-2">
-      <div>
-        <h2 id="example" className="text-title">
-          What it did to the example shop
-        </h2>
-        <p className="mt-4 max-w-prose text-ink-2">
-          The shop was made slow on purpose, the way real ones get slow: photos straight from a camera, scripts that
-          hold up the page and a sort that does too much. These are the averages of the last proved run.
-        </p>
-        <Link
-          href={`/e/${run.shareSlug}`}
-          className="mt-4 inline-flex min-h-11 items-center gap-2 font-medium underline underline-offset-4"
-        >
-          See its family tree <ArrowRight aria-hidden className="size-4" />
-        </Link>
-      </div>
-      <Card>
-        <table className="w-full text-left">
-          <thead className="text-sm text-ink-2">
-            <tr>
-              <th className="pb-3 font-medium">On a slow phone</th>
-              <th className="pb-3 text-right font-medium">Before</th>
-              <th className="pb-3 text-right font-medium">After</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {rows.map(([label, old, now]) => (
-              <tr key={label}>
-                <th className="py-3 font-medium">{label}</th>
-                <td className="py-3 text-right font-mono text-ink-2 tabular-nums">{old}</td>
-                <td className="py-3 text-right font-mono text-steel tabular-nums">{now}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
-    </section>
-  );
-}
 
 function MyRuns() {
   const runs = useQuery(api.evolution.listRuns, { clientId: clientId() });
@@ -132,10 +80,10 @@ export default function Home() {
           className="grid items-end gap-10 px-4 pt-14 pb-4 sm:px-10 sm:pt-20 sm:pb-10 lg:min-h-[min(44rem,82svh)] lg:grid-cols-[1.35fr_1fr] lg:px-14 lg:pb-14"
         >
           <div className="max-w-3xl px-2 sm:px-0">
-            <h1 className="text-hero">Your app rewrites itself until it loads faster.</h1>
+            <h1 className="text-hero">Software that evolves itself.</h1>
             <p className="mt-6 max-w-xl text-lg text-night-muted">
               Paste a repo. Anneal breeds new versions of your app, opens each one in a real browser, destroys the ones
-              that break and hands you the fastest one that still does everything the same.
+              that break and hands you the best one that still does everything the same.
             </p>
           </div>
           <EvolveForm />
@@ -143,7 +91,6 @@ export default function Home() {
       </div>
 
       <MyRuns />
-      <Example />
 
       <section aria-labelledby="how" className="shell mt-20 sm:mt-28">
         <h2 id="how" className="text-title">

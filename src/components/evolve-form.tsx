@@ -1,5 +1,5 @@
 import { useMutation } from "convex/react";
-import { ArrowRight, Store } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import { api } from "@convex/_generated/api";
@@ -12,23 +12,23 @@ export function EvolveForm() {
   const startRun = useMutation(api.evolution.startRun);
   const [repo, setRepo] = useState("");
   const [errors, setErrors] = useState<{ repo?: string; form?: string }>({});
-  const [busy, setBusy] = useState<"repo" | "example" | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  async function begin(kind: "repo" | "example") {
-    setBusy(kind);
+  async function begin() {
+    setBusy(true);
     setErrors({});
     try {
-      const { shareSlug } = await startRun({ clientId: clientId(), ...(kind === "repo" ? { repo } : {}) });
+      const { shareSlug } = await startRun({ clientId: clientId(), repo });
       navigate(`/e/${shareSlug}`);
     } catch (error) {
       setErrors({ form: errorMessage(error) });
-      setBusy(null);
+      setBusy(false);
     }
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const place = checkRepoPlace(repo);
-    if (place.ok) return void begin("repo");
+    if (place.ok) return void begin();
     setErrors({ repo: place.reason });
     event.currentTarget.querySelector("input")?.focus();
   }
@@ -51,24 +51,9 @@ export function EvolveForm() {
         error={errors.repo}
         hint="Anneal works on copies and never pushes to your repo."
       />
-      <Button
-        type="submit"
-        variant="primary"
-        busy={busy === "repo"}
-        disabled={busy !== null}
-        className="mt-4 h-12 w-full"
-      >
-        {busy === "repo" ? "Starting" : "Make it faster"}
-        {busy !== "repo" && <ArrowRight aria-hidden className="size-4" />}
-      </Button>
-      <Button
-        busy={busy === "example"}
-        disabled={busy !== null}
-        className="mt-2 h-12 w-full"
-        onClick={() => void begin("example")}
-      >
-        {busy !== "example" && <Store aria-hidden className="size-4" />}
-        Try it on an example shop
+      <Button type="submit" variant="primary" busy={busy} className="mt-4 h-12 w-full">
+        {busy ? "Starting" : "Evolve my app"}
+        {!busy && <ArrowRight aria-hidden className="size-4" />}
       </Button>
       {errors.form && (
         <p role="alert" className="mt-3 px-1 text-sm text-critical">

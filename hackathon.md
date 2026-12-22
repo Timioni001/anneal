@@ -2,7 +2,7 @@
 
 - **Project:** Anneal
 - **Event:** Build Break
-- **What it does:** Anneal makes web apps evolve until they load faster. Give it a public GitHub repo and it breeds versions of the code on three cloud machines, opens each in a real browser, presses the buttons, destroys the ones that changed anything a visitor could notice, and lets the fast ones combine. The winner races the original on a new machine and is handed over as a patch. A second tool, the health check, finds dead buttons and broken pages on a live site.
+- **What it does:** Anneal makes web apps evolve. Give it a public GitHub repo and it breeds versions of the code on three cloud machines, opens each in a real browser, presses the buttons, destroys the ones that changed anything a visitor could notice, and lets the fast ones combine. The winner races the original on a new machine and is handed over as a patch. A second tool, the health check, finds dead buttons and broken pages on a live site.
 - **Live app:** https://rapid-firefly-283.convex.site
 - **Repo:** https://github.com/Timioni001/anneal
 - **Frontend:** Convex static hosting

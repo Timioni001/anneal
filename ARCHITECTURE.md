@@ -1,6 +1,6 @@
 # Architecture
 
-Anneal does two jobs. **Evolve** makes an app faster by breeding versions of its code. The **health check** (Watch and Heal) finds what is broken on a live site. They share the sandboxes, the button presser and the interface.
+Anneal does two jobs. **Evolve** improves an app by breeding versions of its code. The **health check** (Watch and Heal) finds what is broken on a live site. They share the sandboxes, the button presser and the interface.
 
 # Evolve
 

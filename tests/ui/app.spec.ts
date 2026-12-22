@@ -48,7 +48,10 @@ async function findPaths(page: Page): Promise<Paths> {
   await expect(page.getByRole("heading", { name: "Repro test" })).toBeVisible();
   const finding = new URL(page.url()).pathname;
   await page.goto("/");
-  await page.getByRole("link", { name: "See its family tree" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /Example shop/ })
+    .click();
   await expect(page.getByRole("heading", { name: "Family tree" })).toBeVisible();
   return { site, audit, finding, run: new URL(page.url()).pathname };
 }
@@ -162,7 +165,7 @@ test("explains a bad repo before sending anything", async ({ page }) => {
   const repo = page.getByLabel("Your public GitHub repo");
   for (const bad of ["", "https://gitlab.com/a/b"]) {
     await repo.fill(bad);
-    await page.getByRole("button", { name: "Make it faster" }).click();
+    await page.getByRole("button", { name: "Evolve my app" }).click();
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(repo).toBeFocused();
   }

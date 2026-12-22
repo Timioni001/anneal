@@ -7,7 +7,7 @@ const UNLISTED = /^\/(a|s|e)\//;
 export function useTitle(title: string): void {
   const [path] = useLocation();
   useEffect(() => {
-    document.title = title === "Anneal" ? "Anneal: your app evolves until it loads faster" : `${title} | Anneal`;
+    document.title = title === "Anneal" ? "Anneal: software that evolves itself" : `${title} | Anneal`;
   }, [title]);
   // Not every host serves robots.txt. Convex's does not, so the page says it too.
   useEffect(() => {

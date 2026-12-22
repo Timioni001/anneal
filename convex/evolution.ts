@@ -745,18 +745,3 @@ export const listRuns = query({
     return await Promise.all(runs.map((run) => publicRun(ctx, run)));
   },
 });
-
-/** The newest proved run of the example shop. It holds nobody's code, so everybody may see it. */
-export const exampleRun = query({
-  args: {},
-  returns: v.union(vPublicRun, v.null()),
-  handler: async (ctx) => {
-    const done = await ctx.db
-      .query("runs")
-      .withIndex("by_status", (q) => q.eq("status", "done"))
-      .order("desc")
-      .take(50);
-    const run = done.find((other) => !other.repo && other.proof && !other.proof.problem);
-    return run ? await publicRun(ctx, run) : null;
-  },
-});

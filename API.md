@@ -37,7 +37,6 @@ All of them update live when you subscribe.
 | `evolution.getRun`       | `shareSlug`                                            | `{ run, versions, waiting }`, or `null`. `waiting` is its place in line      |
 | `evolution.listRunSteps` | `runId`                                                | Log lines, newest first                                                      |
 | `evolution.listRuns`     | `clientId`                                             | Runs this client started, newest first                                       |
-| `evolution.exampleRun`   | none                                                   | The last proved run of the example shop, or `null`                           |
 
 Security findings are private. Pass the `clientId` that added the site to get them, and the counts and score that include them. Without it they are left out as if they did not exist. The report never holds them.
 
