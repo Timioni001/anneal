@@ -110,7 +110,7 @@ function Verdict({ checked }: { checked: Checked }) {
                       {step.method} {step.url}
                     </span>
                   ) : null}
-                  <span className="block text-ink-2">{step.note}</span>
+                  {step.note ? <span className="block text-ink-2">{step.note}</span> : null}
                 </span>
               </li>
             ))}

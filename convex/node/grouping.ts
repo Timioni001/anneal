@@ -10,6 +10,8 @@ import {
   type GroupedError,
 } from "../../shared/grouping";
 import { buildReproTest } from "../../shared/reproTest";
+import { findingKey } from "../../shared/fingerprint";
+import { buildSecurityCapsule } from "../../shared/securityCapsule";
 import { severityRank } from "../../shared/severity";
 import { pathOf } from "../../shared/site";
 import { LIMITS, type PageResult, type RawError } from "../../shared/types";
@@ -213,6 +215,43 @@ export async function groupAndSave(
   );
 }
 
+/**
+ * Seals each confirmed security finding into a Proof Capsule. The finding is already proven: the
+ * probe saw the secret, the open answer or the readable cookie on a site whose owner is verified,
+ * and `stepsFor` writes the steps to see it again. The capsule holds only that masked, repeatable
+ * record, never a raw secret, and the signing key stays in the backend.
+ */
+async function sealSecurity(ctx: ActionCtx, audit: Doc<"audits">, security: readonly RawError[]): Promise<void> {
+  const auditId = audit._id;
+  const findings = await ctx.runQuery(internal.pipeline.loadFindings, { auditId });
+  const idByKey = new Map(findings.map((finding) => [finding.findingKey, finding._id]));
+  const sandboxId = audit.heal?.sandboxId ?? "watch";
+  const finishedAt = Date.now();
+  const seen = new Set<string>();
+  let sealed = 0;
+  for (const error of security) {
+    const key = findingKey(error.category, error.path, error.message);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const capsule = buildSecurityCapsule(error, audit.origin, sandboxId, finishedAt, `${auditId}:${key}`);
+    if (!capsule) continue;
+    const findingId = idByKey.get(key);
+    await ctx.runAction(internal.node.sealing.sealFinding, {
+      auditId,
+      ...(findingId ? { findingId } : {}),
+      capsule,
+      forbidden: [],
+    });
+    sealed++;
+  }
+  if (sealed > 0) {
+    await ctx.runMutation(internal.pipeline.log, {
+      auditId,
+      message: `Sealed ${sealed} ${sealed === 1 ? "finding" : "findings"} into a verifiable proof capsule`,
+    });
+  }
+}
+
 export const run = internalAction({
   args: { auditId: v.id("audits") },
   returns: v.null(),
@@ -232,7 +271,10 @@ export const run = internalAction({
             : `Sending ${errors.length} ${errors.length === 1 ? "error" : "errors"} to Sentry`,
       });
       if (errors.length > 0) await groupAndSave(ctx, audit, errors, probe.pages);
-      if (probe.security.length > 0) await groupAndSave(ctx, audit, probe.security, [], true);
+      if (probe.security.length > 0) {
+        await groupAndSave(ctx, audit, probe.security, [], true);
+        await sealSecurity(ctx, audit, probe.security);
+      }
       return null;
     }),
 });
