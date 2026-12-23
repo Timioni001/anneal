@@ -1,6 +1,6 @@
 # Architecture
 
-Anneal does two jobs. **Evolve** improves an app by breeding versions of its code. The **health check** (Watch and Heal) finds what is broken on a live site. They share the sandboxes, the button presser and the interface.
+Anneal does two jobs. **Evolve** improves an app by breeding versions of its code. The **health check** (Watch and Heal) finds what is broken on a live site, and confirms security findings on a sandboxed copy, sealing each into a verifiable **proof capsule** (see below). They share the sandboxes, the button presser and the interface.
 
 # Evolve
 
@@ -125,6 +125,29 @@ It does not log in, test for injection, or read answers that arrive over a Conve
 - **Sentry** decides which errors are the same bug. In Heal it also supplies your real visitors' errors and stack traces, if you link your project. Faults in Anneal itself are reported there too, tagged `anneal_backend`.
 - **Anthropic** writes the patches. One audit may use 120,000 tokens and everyone together 300,000 a day, because the site is public and one account pays. Its answers are treated as untrusted: they are checked, run in the sandbox and never pushed anywhere.
 
+## Proof capsules
+
+A security finding is only ever confirmed by observation: the probe actually saw the leaked secret, the open answer, the readable cookie or (for broken access control) one account receiving another account's data, on a sandboxed copy of an owner-verified app. After grouping, `convex/node/grouping.ts` turns each confirmed security finding into a **Proof Capsule** and seals it.
+
+```
+grouping ── buildSecurityCapsule ── sealing.sealFinding ── capsules table
+ (shared/securityCapsule.ts)        (ML-DSA-65, key in the backend)
+```
+
+- **The capsule** (`shared/proofCapsule.ts`) is the finding reduced to a masked, repeatable record: category, target, a masked marker and the steps to see it again. It never holds a raw secret, and a safety net refuses to seal one that does.
+- **The seal** (`shared/seal.ts`) is an ML-DSA-65 (FIPS 204) signature over the capsule's canonical bytes. Anneal's one signing key is generated on first use and stored in `sealKeys`; only internal functions read the secret half, and it never reaches the sandbox.
+- **Verifying** is the same code in the browser. `src/pages/verify.tsx` checks a capsule offline — no account, no backend trust, no re-running the attack — and, when it can reach the backend, confirms the signature against the published key from `capsules.publishedKey`.
+
+The broken-access-control engine (`shared/accessControl.ts`, `shared/accessRun.ts`) plans the id-swap attempts between two accounts, judges each answer, and seals only a real break-in.
+
+## Sponsor touchpoints
+
+- **Cloudflare URL Scanner** (`convex/node/scan.ts`) submits the target during recon for an independent scan, best-effort, linked on the report.
+- **ElevenLabs** (`convex/node/voice.ts`) speaks the briefing (counts and categories only) and stores the audio in Convex.
+- **Resend** (`convex/node/email.ts`) emails the report with a verify link per capsule.
+
+All three read their keys from the Convex environment and are optional: without a key, the feature is simply off.
+
 ## Safety
 
 - **Private networks.** Only http and https URLs that resolve to public addresses are opened. In the sandbox all browser traffic goes through a small proxy that resolves each host, checks the address and connects to that same address. This covers redirects, images and scripts, and DNS answers that change. When `HTTPS_PROXY` is set, that proxy resolves the name again, so it has to block private addresses too.
@@ -133,7 +156,7 @@ It does not log in, test for injection, or read answers that arrive over a Conve
 - **Ownership.** Until you prove a site is yours with a meta tag or `/.well-known/anneal.txt`, no live button is pressed and Heal only tests the local copy. After that Watch presses buttons, and Heal also runs the repro tests on the live site. Repro tests that press a button hold back writes too.
 - **Repos** must be public and on github.com. The remote is removed after cloning, so nothing can be pushed.
 - **Sandboxes** are deleted when their phase ends and again when the audit ends. A job every 30 minutes removes any that were missed, and Daytona deletes them after 45 minutes regardless.
-- **Secrets.** Linked Sentry tokens are kept in a separate table that no public function reads. Service keys only exist as Convex environment variables. Neither is sent to the sandbox.
+- **Secrets.** Linked Sentry tokens are kept in a separate table that no public function reads. Service keys only exist as Convex environment variables. Neither is sent to the sandbox. The proof-capsule signing key lives in `sealKeys`, read only by internal functions, and a capsule carries a masked marker, never a raw secret.
 - **Who can do what.** There are no accounts. Each browser has a random id that works like a password for the sites it added. Anyone with an audit's link can read it, including stack traces and patches.
 
 ## Limits
