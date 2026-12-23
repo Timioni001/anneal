@@ -87,6 +87,10 @@ export default defineSchema({
     rawStorageId: v.optional(v.id("_storage")),
     robotsTxt: v.optional(v.string()),
     llmTokensUsed: v.number(),
+    /** A spoken security briefing (ElevenLabs), generated on request. */
+    voice: v.optional(v.object({ storageId: v.id("_storage"), script: v.string(), createdAt: v.number() })),
+    /** An independent scan of the target by Cloudflare URL Scanner. */
+    scan: v.optional(v.object({ uuid: v.string(), resultUrl: v.string(), submittedAt: v.number() })),
     heal: v.optional(
       v.object({
         sandboxId: v.string(),

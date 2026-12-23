@@ -1,7 +1,7 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ChevronRight, Download, ExternalLink, Link2, RotateCw, ShieldCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronRight, Download, ExternalLink, Link2, Mail, RotateCw, ShieldCheck, Volume2 } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useSearchParams } from "wouter";
 import { api } from "@convex/_generated/api";
@@ -303,6 +303,81 @@ function Changes({ audit }: { audit: PublicAudit }) {
   );
 }
 
+function Reporting({ audit }: { audit: PublicAudit }) {
+  const scan = useQuery(api.sponsors.scan, { auditId: audit._id });
+  const voice = useQuery(api.sponsors.voice, audit.isOwner ? { auditId: audit._id, clientId: clientId() } : "skip");
+  const makeVoice = useAction(api.node.voice.generate);
+  const sendEmail = useAction(api.node.email.emailReport);
+  const [speaking, setSpeaking] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [email, setEmail] = useState("");
+
+  if (!audit.isOwner && !scan) return null;
+
+  const speak = () => {
+    setSpeaking(true);
+    makeVoice({ auditId: audit._id, clientId: clientId() })
+      .catch((error: unknown) => toast.error(errorMessage(error)))
+      .finally(() => setSpeaking(false));
+  };
+  const mail = (event: FormEvent) => {
+    event.preventDefault();
+    setSending(true);
+    sendEmail({ auditId: audit._id, to: email, appUrl: location.origin, clientId: clientId() })
+      .then(() => {
+        toast.success("Report sent");
+        setEmail("");
+      })
+      .catch((error: unknown) => toast.error(errorMessage(error)))
+      .finally(() => setSending(false));
+  };
+
+  return (
+    <Card className="space-y-4">
+      <h2 className="text-heading">Report</h2>
+      {audit.isOwner && (
+        <div className="space-y-2">
+          {voice?.url ? (
+            <>
+              <audio controls src={voice.url} className="w-full" />
+              <p className="text-sm text-ink-2">{voice.script}</p>
+            </>
+          ) : (
+            <Button variant="glass" busy={speaking} onClick={speak}>
+              <Volume2 className="size-4" /> {speaking ? "Generating…" : "Hear the briefing"}
+            </Button>
+          )}
+        </div>
+      )}
+      {audit.isOwner && (
+        <form className="flex gap-2" onSubmit={mail}>
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@example.com"
+            className="min-w-0 flex-1 rounded-md border border-line bg-bg-2 px-3 py-2 text-sm outline-none focus:border-ink-3"
+          />
+          <Button type="submit" variant="glass" busy={sending}>
+            <Mail className="size-4" /> Email
+          </Button>
+        </form>
+      )}
+      {scan && (
+        <a
+          href={scan.resultUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-sm text-steel underline"
+        >
+          Independent scan by Cloudflare URL Scanner <ExternalLink className="size-4" />
+        </a>
+      )}
+    </Card>
+  );
+}
+
 function Actions({ audit }: { audit: PublicAudit }) {
   const [, navigate] = useLocation();
   const site = useQuery(api.sites.getSite, { siteId: audit.siteId, clientId: clientId() });
@@ -449,6 +524,7 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
           )}
         </Card>
         <Changes audit={audit} />
+        {audit.status === "done" && <Reporting audit={audit} />}
         <p className="px-1 text-sm text-ink-2">
           Anyone with this link can see the findings, including error traces and patches.
           {audit.isOwner &&

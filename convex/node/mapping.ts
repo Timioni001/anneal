@@ -12,6 +12,7 @@ import type { Doc } from "../_generated/dataModel";
 import { internalAction, type ActionCtx } from "../_generated/server";
 import { AuditError, checkEnv, requireEnv, runPhase } from "./errors";
 import { safeGet } from "./net";
+import { submitCloudflareScan } from "./scan";
 import { explainUserSentryError, issueDetail, searchIssues, type IssueDetail } from "./sentryApi";
 
 /** What Firecrawl extracts from each page. */
@@ -104,6 +105,7 @@ export const run = internalAction({
         throw new AuditError(`${host} redirects to ${new URL(landing.url).host}. Audit that URL instead.`);
       }
       const origin = normalizeOrigin(landing.url);
+      await submitCloudflareScan(ctx, auditId, origin);
       const robotsFile = await safeGet(`${origin}/robots.txt`).catch(() => null);
       const robotsTxt =
         robotsFile?.status === 200 && !/^\s*</.test(robotsFile.body) ? robotsFile.body.slice(0, 100_000) : "";
