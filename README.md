@@ -1,13 +1,14 @@
 # Anneal
 
-Software that evolves itself.
+A cyber auditor that issues proof you can check for yourself.
 
-Give Anneal a public GitHub repo. It breeds new versions of the app on cloud machines, opens each one in a real browser on a slow phone, presses the buttons, and destroys every version that changed anything a visitor could notice. The better ones combine and go on. At the end the winner races the original on a new machine, and you get the times and a patch.
+Give Anneal an app whose owner is verified and it attacks a **sandboxed copy**, never the live site, the way an attacker would: broken access control, leaked secrets, exposed private data, open admin pages, open CORS. Nothing is a finding unless Anneal actually broke in and can repeat it. Every confirmed break-in is sealed into a **Proof Capsule** — a post-quantum–signed (ML-DSA-65 / FIPS 204), offline-verifiable, replayable record — so anyone can confirm, without trusting Anneal and without re-running the attack, that Anneal issued it and nothing changed. Paste one at `/verify`.
 
-- **Evolve** needs only a repo that builds and starts without secret settings. Some changes are fixed recipes, such as shrinking images to the size they are shown at. Others are code written by Claude from what the browser measured.
-- **Health check** needs only a URL. It opens a live site, finds buttons that do nothing and pages that break, and gives each problem a test. With a repo it also writes fixes and runs them against that test.
+- **Audit** needs a URL whose owner is verified. It confirms security findings on a sandboxed copy and seals each into a proof capsule. ElevenLabs can speak the briefing; Resend can email the report with a verify link per capsule; Cloudflare URL Scanner adds an independent recon scan.
+- **Evolve** needs a public GitHub repo. It breeds faster versions of the code on cloud machines, races the winner against the original, and hands you a patch.
+- **Health check / Heal** needs a URL. It opens a live site, finds dead buttons and broken pages, and (with a repo) writes and tests fixes.
 
-[API.md](API.md) lists the functions a client can call. [ARCHITECTURE.md](ARCHITECTURE.md) explains the pipeline and what each service is for.
+[API.md](API.md) lists the functions a client can call. [ARCHITECTURE.md](ARCHITECTURE.md) explains the pipeline and what each service is for. [hackathon.md](hackathon.md) is the submission summary.
 
 ## Set up
 
@@ -30,8 +31,12 @@ Set these on the Convex deployment, not in a local file, with `npx convex env se
 | `SENTRY_ORG`              | Slug of your Sentry org                                                       |
 | `SENTRY_FINDINGS_PROJECT` | Slug of the project behind the DSN                                            |
 | `ANTHROPIC_API_KEY`       | Anthropic API key. Claude writes code. Evolve works without it, Heal does not |
+| `ELEVENLABS_API_KEY`      | ElevenLabs key, for the spoken audit briefing                                  |
+| `RESEND_API_KEY`          | Resend key, for emailing the report and capsule verify links                   |
 
-Optional: `ANTHROPIC_MODEL` picks another Claude model for patches. `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
+The proof capsule signing key is generated and stored on the deployment on first use — there is no key to set.
+
+Optional: `ANTHROPIC_MODEL` picks another Claude model for patches. `ELEVENLABS_VOICE_ID` and `ELEVENLABS_MODEL` choose the voice and model. `RESEND_FROM` sets the sender (defaults to Resend's shared test address, which only reaches your own inbox until you verify a domain). `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` turn on the Cloudflare URL Scanner recon scan. `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
 
 Then run `npx convex run node/checkKeys:run`. It tries every key for real and says which one has a problem.
 

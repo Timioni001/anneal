@@ -2,42 +2,51 @@
 
 - **Project:** Anneal
 - **Event:** Build Break
-- **What it does:** Anneal makes web apps evolve. Give it a public GitHub repo and it breeds versions of the code on three cloud machines, opens each in a real browser, presses the buttons, destroys the ones that changed anything a visitor could notice, and lets the fast ones combine. The winner races the original on a new machine and is handed over as a patch. A second tool, the health check, finds dead buttons and broken pages on a live site.
+- **What it does:** Anneal is a cyber auditor that issues proof you can check for yourself. Give it an app whose owner is verified and it attacks a **sandboxed copy**, never the live site, the way an attacker would: it looks for broken access control, leaked secrets, exposed private data, open admin pages and open CORS. Nothing is called a finding unless Anneal actually broke in and can repeat it. Every confirmed break-in is sealed into a **Proof Capsule** — a post-quantum–signed, offline-verifiable, replayable record — so anyone can confirm, without trusting Anneal and without re-running the attack, that Anneal issued it and nothing changed. It also still **evolves** an app's code for speed and **heals** a live site's broken buttons and pages.
 - **Live app:** https://rapid-firefly-283.convex.site
 - **Repo:** https://github.com/Timioni001/anneal
 - **Frontend:** Convex static hosting
 - **Convex deployment:** rapid-firefly-283
 - **Components:** workflow, workpool, rate-limiter, static-hosting
-- **Partner stack:** convex, firecrawl, daytona, sentry
+- **Partner stack:** convex, daytona, firecrawl, sentry, cloudflare, elevenlabs, resend, anthropic
 - **Convex features:** queries with live updates, mutations, Node actions, durable workflows, scheduled functions, cron jobs, file storage, pagination, indexes
-- **Auth:** none. Each browser holds a random id that controls the sites it added.
-- **AI models:** Claude Opus 5.6 writes code changes in Evolve and patches in Heal, unless `ANTHROPIC_MODEL` names another Claude model. Finding problems uses fixed rules and no model.
+- **Auth:** none. Each browser holds a random id that controls the sites it added. Security findings and their capsules are shown only to the browser that added the site.
+- **AI models:** Claude Opus 5.6 writes code changes in Evolve and patches in Heal, unless `ANTHROPIC_MODEL` names another Claude model. Finding and confirming security problems uses fixed rules and no model. ElevenLabs speaks the audit briefing.
 - **Started:** 2026-12-22
-- **Last updated:** 2026-12-22
+- **Last updated:** 2026-12-23
+
+## The invented tech: the Proof Capsule
+
+A security tool's hardest problem is trust: why believe its report? Anneal's answer is a record you can verify yourself.
+
+Each confirmed break-in is sealed into a **Proof Capsule**: the finding reduced to a masked, repeatable record (never a raw secret), signed with **ML-DSA-65 (FIPS 204)**, a post-quantum signature. The secret key lives only in the backend and never touches the sandbox that runs the attack or the capsule itself. Anyone can drop a capsule on the public `/verify` page and confirm, in their own browser, offline, with no account, that Anneal issued it and that not one byte changed — and read the steps to repeat the break-in. We found tools that "prove" a bug by changing another user's data, but none that seal findings into a quantum-safe, offline-verifiable, replayable capsule.
+
+- `shared/seal.ts` — ML-DSA-65 signing and verifying (isomorphic: the same code seals in the backend and verifies in the browser).
+- `shared/proofCapsule.ts` — the capsule, its canonical bytes, and a safety net that refuses to seal a capsule that still holds a raw value.
+- `convex/node/sealing.ts` — generates Anneal's one signing key on first use and seals findings; `convex/capsules.ts` stores and serves them.
+- `src/pages/verify.tsx` — the public, offline verifier.
+
+## How it compares to Artex
+
+Artex is an open-source multi-agent autonomous-pentest framework that runs tools against **live** targets and reports trust-me logs; it was abused for real intrusions and pulled. Anneal is built the opposite way:
+
+- It attacks a **sealed sandbox copy**, never the live site or any third-party target.
+- It runs **only** on apps whose owner is verified.
+- Its proof is a **quantum-sealed, offline-verifiable capsule**, not logs you have to trust.
 
 ## Partner evidence
 
-- **Convex and Daytona in Evolve:** `convex/evolution.ts` is one durable workflow that breeds, judges and cools down across three Daytona machines at once, and streams the family tree to the page. `convex/node/evolving.ts` runs each machine: build, browser, tests, patch.
-- **Convex:** `convex/pipeline.ts` runs each audit as a durable workflow and compares it with every earlier one. `convex/audits.ts` streams pages, buttons and findings to the interface while the audit runs. `convex/convex.config.ts` registers the components.
+- **Convex:** `convex/pipeline.ts` runs each audit as one durable workflow (map → probe → group → seal) and compares it with every earlier run. `convex/audits.ts` streams pages, buttons and findings live. `convex/capsules.ts` + `convex/schema.ts` store the signing key and sealed capsules; file storage holds the spoken briefing. `convex/convex.config.ts` registers the components.
+- **Daytona:** `convex/node/sandbox.ts` starts a fresh sandbox per phase, always deleted at the end. The browser (`probe/`) and the copy of the repo that Heal patches and tests (`convex/node/healing.ts`) run there. The security probe only runs against a sandboxed copy of an owner-verified app.
 - **Firecrawl:** `convex/node/mapping.ts` maps the site and reads each page's title, links and forms, which decides what gets opened first.
-- **Daytona:** `convex/node/sandbox.ts` starts a new sandbox for each phase. The browser runs there (`probe/`), and so does the copy of the repo that Heal patches and tests (`convex/node/healing.ts`).
-- **Sentry:** `convex/node/grouping.ts` sends each error with a fingerprint and reads back which issue it joined. `convex/node/sentryApi.ts` can also read the owner's own production issues, so pages that failed for real visitors are opened first.
+- **Sentry:** `convex/node/grouping.ts` sends each error with a fingerprint and reads back which issue it joined; `convex/node/sentryApi.ts` can also read the owner's own production issues so real-visitor failures are opened first.
+- **Cloudflare:** `convex/node/scan.ts` submits the target to Cloudflare URL Scanner during recon for an independent second opinion, linked on the report.
+- **ElevenLabs:** `convex/node/voice.ts` speaks a security briefing (counts and categories only, never a secret) and stores the audio in Convex for the owner to play.
+- **Resend:** `convex/node/email.ts` emails the owner the report with a verify link for each proof capsule.
+- **Anthropic (Claude):** `convex/node/rewriting.ts` and `convex/node/healing.ts` write code changes and patches.
 
-## Status
+## Proof the trust core works
 
-- **Watch** runs on the live services. On 2026-12-22 it audited Anneal's own site in about 30 seconds: Firecrawl mapped it, a Daytona sandbox opened the pages, pressed 2 buttons and finished the security check. It found no problems.
-- **Heal** has passed its full pipeline test with local stand-ins for Firecrawl, Daytona, Sentry and Anthropic, a real browser and a real public site. It has not yet run against the live services.
-
-## Log
-
-### 2026-12-22
-
-- `f14754c` Built the audit backend: Watch, Heal, daily re-checks and the public API.
-- `265c735` Built the interface: home, live audit, finding, sites and settings.
-- `94fc25e` Tested the interface at six screen sizes and for accessibility in both themes.
-- `31cad15` Put it online with Convex static hosting.
-- `c51b2a3` Anneal now presses buttons. A button counts as dead only when nothing happens twice on a fresh page and no code is attached to it. Everything a button tries to save is stopped. In the pipeline test, Heal found a dead button in its copy of a repo, fixed it and verified the fix. Pointed at Anneal's own interface, it reported no false alarms.
-- Added a security check for verified owners: leaked keys, open files, private data, open admin pages, open APIs and readable sign-in cookies. It only reads, never stores a secret, and shows the result to the owner alone.
-- `da79b07` First run against live services: Firecrawl mapped Anneal's own site and Sentry grouped a test error.
-- Added a daily limit on tokens for patches across all users, because the site is public.
-- `f90c463` First full Watch audit on the live services. Added `node/checkKeys`, which tries every service key and names what is wrong with it.
+- 270 unit and Convex tests, 20 probe tests. `shared/seal.ts`, `shared/proofCapsule.ts`, `shared/securityCapsule.ts`, `shared/accessControl.ts` and `shared/accessRun.ts` are covered directly.
+- The `/verify` page was driven in a real browser: a genuine capsule verifies; a one-byte change to the signature is rejected.
+- The ElevenLabs, Resend and Cloudflare request shapes were run against the live APIs.
