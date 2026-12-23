@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { CATEGORY_NAMES } from "../shared/proofCapsule";
+import { isOwner } from "./access";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { vCapsuleCategory, vSealedCapsule } from "./validators";
@@ -84,11 +85,17 @@ export const byDigest = query({
   },
 });
 
-/** Every sealed capsule of one audit, newest first, for the report. */
+/**
+ * Every sealed capsule of one audit, for the report. Capsules come from security findings, so only
+ * the browser that owns the site sees the list here. Anyone can still verify a single capsule by its
+ * digest once the owner shares it (see byDigest).
+ */
 export const forAudit = query({
-  args: { auditId: v.id("audits") },
+  args: { auditId: v.id("audits"), clientId: v.optional(v.string()) },
   returns: v.array(vPublicCapsule),
-  handler: async (ctx, { auditId }) => {
+  handler: async (ctx, { auditId, clientId }) => {
+    const audit = await ctx.db.get("audits", auditId);
+    if (!audit || !(await isOwner(ctx, audit.siteId, clientId))) return [];
     const rows = await ctx.db
       .query("capsules")
       .withIndex("by_audit", (q) => q.eq("auditId", auditId))

@@ -95,6 +95,10 @@ describe("capsules", () => {
     const first = await save();
     const second = await save();
     expect(first).toBe(second);
-    expect(await t.query(api.capsules.forAudit, { auditId })).toHaveLength(1);
+    const owner = "client-aaaaaaaaaaaaaaaaaaaa";
+    expect(await t.query(api.capsules.forAudit, { auditId, clientId: owner })).toHaveLength(1);
+    // A different browser sees none: capsules come from owner-only security findings.
+    expect(await t.query(api.capsules.forAudit, { auditId, clientId: "client-zzzzzzzzzzzzzzzzzzzz" })).toHaveLength(0);
+    expect(await t.query(api.capsules.forAudit, { auditId })).toHaveLength(0);
   });
 });

@@ -1,6 +1,6 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ChevronRight, Download, ExternalLink, Link2, RotateCw } from "lucide-react";
+import { ChevronRight, Download, ExternalLink, Link2, RotateCw, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useSearchParams } from "wouter";
@@ -90,6 +90,63 @@ function FindingRow({ finding, slug }: { finding: Finding; slug: string }) {
         />
       </Link>
     </li>
+  );
+}
+
+type Capsule = FunctionReturnType<typeof api.capsules.forAudit>[number];
+
+function CapsuleRow({ capsule }: { capsule: Capsule }) {
+  return (
+    <li className="rounded-md border border-line bg-card p-4">
+      <div className="flex items-start gap-4">
+        <ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-steel" />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium break-words">{capsule.summary}</p>
+          <p className="mt-1 text-sm text-ink-2">
+            {capsule.categoryName} · sealed {longDate(capsule.createdAt)}
+          </p>
+          <p className="mt-1 truncate font-mono text-xs text-ink-3">{capsule.digest}</p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <LinkButton href={`/verify?d=${capsule.digest}`} variant="glass">
+          <ShieldCheck className="size-4" /> Verify
+        </LinkButton>
+        <Button
+          variant="ghost"
+          onClick={() => download(`anneal-proof-${capsule.digest.slice(0, 12)}.json`, JSON.stringify(capsule.sealed, null, 2), "application/json")}
+        >
+          <Download className="size-4" /> Download proof
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function Capsules({ capsules }: { capsules: Capsule[] | undefined }) {
+  if (!capsules) return <Skeleton className="h-48" />;
+  if (capsules.length === 0)
+    return (
+      <Empty title="No proofs yet">
+        A proof capsule is sealed for every security finding Anneal confirms. Each one is signed so anyone can verify,
+        offline, that Anneal issued it and nothing changed.
+      </Empty>
+    );
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-ink-2">
+        Each capsule is a quantum-sealed, repeatable record of one confirmed finding. Share it, or its{" "}
+        <Link href="/verify" className="underline">
+          verify link
+        </Link>
+        , and anyone can check it without trusting Anneal or re-running the attack.
+      </p>
+      <ul className="space-y-3">
+        {capsules.map((capsule) => (
+          <CapsuleRow key={capsule.digest} capsule={capsule} />
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -297,7 +354,7 @@ function Actions({ audit }: { audit: PublicAudit }) {
   );
 }
 
-type Tab = "findings" | "buttons" | "pages" | "activity";
+type Tab = "findings" | "proofs" | "buttons" | "pages" | "activity";
 
 function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
   const running = isRunning(audit.status);
@@ -305,11 +362,12 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
   const findings = useQuery(api.audits.listFindings, { auditId, clientId: clientId() });
   const routes = useQuery(api.audits.listRoutes, { auditId });
   const controls = useQuery(api.audits.listControls, { auditId });
+  const capsules = useQuery(api.capsules.forAudit, { auditId, clientId: clientId() });
   const [params, setParams] = useSearchParams();
   const total = Object.values(audit.findingCounts).reduce((sum, count) => sum + count, 0);
   const asked = params.get("tab");
   const tab: Tab =
-    asked === "findings" || asked === "buttons" || asked === "pages" || asked === "activity"
+    asked === "findings" || asked === "proofs" || asked === "buttons" || asked === "pages" || asked === "activity"
       ? asked
       : total === 0 && audit.status !== "done"
         ? "activity"
@@ -326,6 +384,7 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
           onChange={(value) => setParams({ tab: value }, { replace: true })}
           tabs={[
             { value: "findings", label: "Findings", count: total },
+            { value: "proofs", label: "Proofs", ...(capsules ? { count: capsules.length } : {}) },
             { value: "buttons", label: "Buttons", ...(controls ? { count: controls.length } : {}) },
             { value: "pages", label: "Pages", count: audit.pagesFound },
             { value: "activity", label: "Activity" },
@@ -334,6 +393,8 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
         <TabPanel tab={tab}>
           {tab === "activity" ? (
             <Activity auditId={auditId} running={running} />
+          ) : tab === "proofs" ? (
+            <Capsules capsules={capsules} />
           ) : tab === "buttons" ? (
             <Buttons controls={controls} routes={routes} audit={audit} />
           ) : tab === "pages" ? (
