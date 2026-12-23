@@ -10,6 +10,7 @@
 
 import type * as access from "../access.js";
 import type * as audits from "../audits.js";
+import type * as capsules from "../capsules.js";
 import type * as crons from "../crons.js";
 import type * as evolution from "../evolution.js";
 import type * as limits from "../limits.js";
@@ -28,6 +29,7 @@ import type * as node_probeRunner from "../node/probeRunner.js";
 import type * as node_probing from "../node/probing.js";
 import type * as node_rewriting from "../node/rewriting.js";
 import type * as node_sandbox from "../node/sandbox.js";
+import type * as node_sealing from "../node/sealing.js";
 import type * as node_sentryApi from "../node/sentryApi.js";
 import type * as node_verification from "../node/verification.js";
 import type * as pipeline from "../pipeline.js";
@@ -45,6 +47,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   access: typeof access;
   audits: typeof audits;
+  capsules: typeof capsules;
   crons: typeof crons;
   evolution: typeof evolution;
   limits: typeof limits;
@@ -63,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   "node/probing": typeof node_probing;
   "node/rewriting": typeof node_rewriting;
   "node/sandbox": typeof node_sandbox;
+  "node/sealing": typeof node_sealing;
   "node/sentryApi": typeof node_sentryApi;
   "node/verification": typeof node_verification;
   pipeline: typeof pipeline;

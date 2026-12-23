@@ -1,6 +1,8 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
+  vCapsuleCategory,
+  vSealedCapsule,
   vCategory,
   vComparison,
   vEvidence,
@@ -269,6 +271,29 @@ export default defineSchema({
     "runId",
     "at",
   ]),
+
+  /** Anneal's one post-quantum signing key. Only internal functions read the secret half. */
+  sealKeys: defineTable({
+    publicKey: v.string(),
+    secretKey: v.string(),
+    alg: v.string(),
+    createdAt: v.number(),
+  }).index("by_created", ["createdAt"]),
+
+  /** A sealed Proof Capsule for one confirmed break-in. The sealed JSON lives in storage. */
+  capsules: defineTable({
+    auditId: v.id("audits"),
+    findingId: v.optional(v.id("findings")),
+    category: vCapsuleCategory,
+    summary: v.string(),
+    /** sha3-256 of the capsule's canonical bytes, hex. Doubles as the public id to look it up by. */
+    digest: v.string(),
+    /** The whole sealed capsule, small enough to keep inline so any query can return it. */
+    sealed: vSealedCapsule,
+    createdAt: v.number(),
+  })
+    .index("by_audit", ["auditId"])
+    .index("by_digest", ["digest"]),
 
   /** Every sandbox we start, so a crash can never leave one running. */
   sandboxes: defineTable({

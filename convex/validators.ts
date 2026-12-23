@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { OPERATORS, RUN_STATUSES, VERSION_STATUSES } from "../shared/evolve";
 import { CONTROL_OUTCOMES } from "../shared/press";
+import { CAPSULE_CATEGORIES } from "../shared/proofCapsule";
 import {
   AUDIT_MODES,
   AUDIT_STATUSES,
@@ -13,6 +14,36 @@ import {
 
 const oneOf = <const T extends readonly string[]>(values: T) =>
   v.union(...values.map((value) => v.literal(value as T[number])));
+
+export const vCapsuleCategory = oneOf(CAPSULE_CATEGORIES);
+export const vReplayStep = v.object({
+  act: v.string(),
+  method: v.optional(v.string()),
+  url: v.optional(v.string()),
+  note: v.string(),
+});
+export const vProofCapsule = v.object({
+  version: v.number(),
+  category: vCapsuleCategory,
+  target: v.object({ origin: v.string(), sandboxId: v.string(), finishedAt: v.number() }),
+  finding: v.object({
+    summary: v.string(),
+    markerField: v.optional(v.string()),
+    maskedMarker: v.optional(v.string()),
+    place: v.optional(v.string()),
+  }),
+  replay: v.array(vReplayStep),
+  nonce: v.string(),
+  issuedAt: v.number(),
+});
+/** A full sealed capsule as it moves between the backend and the verify page. */
+export const vSealedCapsule = v.object({
+  capsule: vProofCapsule,
+  alg: v.string(),
+  digest: v.string(),
+  signature: v.string(),
+  publicKey: v.string(),
+});
 
 export const vMode = oneOf(AUDIT_MODES);
 export const vStatus = oneOf(AUDIT_STATUSES);

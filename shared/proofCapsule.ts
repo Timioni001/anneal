@@ -24,13 +24,25 @@ export interface ReplayStep {
   note: string;
 }
 
-export type CapsuleCategory =
-  | "broken_access_control"
-  | "token_forgery"
-  | "secrets_exposure"
-  | "data_exposure"
-  | "open_admin"
-  | "open_cors";
+export const CAPSULE_CATEGORIES = [
+  "broken_access_control",
+  "token_forgery",
+  "secrets_exposure",
+  "data_exposure",
+  "open_admin",
+  "open_cors",
+] as const;
+export type CapsuleCategory = (typeof CAPSULE_CATEGORIES)[number];
+
+/** The plain-English name of each category, for reports and the verify page. */
+export const CATEGORY_NAMES: Record<CapsuleCategory, string> = {
+  broken_access_control: "Broken Access Control",
+  token_forgery: "Token Forgery",
+  secrets_exposure: "Secrets Exposure",
+  data_exposure: "Data Exposure",
+  open_admin: "Open Admin",
+  open_cors: "Open CORS",
+};
 
 export interface ProofCapsule {
   version: number;
@@ -68,15 +80,7 @@ export function canonicalBytes(capsule: ProofCapsule): Uint8Array {
 
 /** The one-line form a verifier prints back, so a person can read what they are checking. */
 export function describeCapsule(capsule: ProofCapsule): string {
-  const names: Record<CapsuleCategory, string> = {
-    broken_access_control: "Broken Access Control",
-    token_forgery: "Token Forgery",
-    secrets_exposure: "Secrets Exposure",
-    data_exposure: "Data Exposure",
-    open_admin: "Open Admin",
-    open_cors: "Open CORS",
-  };
-  return `${names[capsule.category]} on ${capsule.target.origin}: ${capsule.finding.summary}`;
+  return `${CATEGORY_NAMES[capsule.category]} on ${capsule.target.origin}: ${capsule.finding.summary}`;
 }
 
 /**
