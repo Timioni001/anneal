@@ -1,11 +1,12 @@
 "use node";
 import { v } from "convex/values";
 import { parseRobots } from "../../shared/robots";
+import { wasCutOff } from "../../shared/site";
 import { LIMITS, type PageResult } from "../../shared/types";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalAction } from "../_generated/server";
-import { runPhase } from "./errors";
+import { AuditError, runPhase } from "./errors";
 import { pressEvents } from "./pressing";
 import { runProbe } from "./probeRunner";
 import { closeSandbox, openSandbox } from "./sandbox";
@@ -78,6 +79,10 @@ export const run = internalAction({
             },
           },
         );
+        if (wasCutOff(output.pages))
+          throw new AuditError(
+            `Anneal's sandbox was not allowed to reach ${new URL(audit.origin).host}, so nothing was checked. The site itself answered a moment ago. The sandbox provider limits which sites it can open.`,
+          );
         if (output.linksChecked > 0) {
           await log(
             `Checked ${output.linksChecked} more linked ${output.linksChecked === 1 ? "page" : "pages"}. ${output.links.length === 0 ? "None are dead" : `${output.links.length} dead`}.`,

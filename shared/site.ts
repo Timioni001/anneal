@@ -1,3 +1,4 @@
+import type { PageResult } from "./types";
 const TWO_PART_SUFFIX = /\.(co|com|org|net|gov|edu|ac)\.[a-z]{2}$/i;
 
 /** Good enough to tell a site's own hosts from an ad network. Not a public suffix list. */
@@ -25,3 +26,17 @@ export function resourcePath(url: string, origin: string): string {
   const parsed = new URL(url);
   return parsed.origin === new URL(origin).origin ? parsed.pathname : parsed.host + parsed.pathname;
 }
+
+/**
+ * Whether no page could even be connected to. The site answered while it was being mapped, so this
+ * means the sandbox is not allowed to reach it, and says nothing about the site.
+ */
+export const wasCutOff = (pages: readonly Pick<PageResult, "errors">[]): boolean =>
+  pages.length > 0 &&
+  pages.every((page) =>
+    page.errors.some((error) =>
+      /^The page did not load: ERR_(CONNECTION_(CLOSED|RESET|REFUSED|TIMED_OUT)|TUNNEL_CONNECTION_FAILED|EMPTY_RESPONSE)/.test(
+        error.message,
+      ),
+    ),
+  );

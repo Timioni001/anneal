@@ -41,6 +41,8 @@ Optional: `ANTHROPIC_MODEL` picks another Claude model for patches. `ELEVENLABS_
 
 Then run `npx convex run node/checkKeys:run`. It tries every key for real and says which one has a problem.
 
+Daytona accounts on Tier 1 or 2 can only open sites on [its list of allowed hosts](https://www.daytona.io/docs/en/network-limits/), such as `*.convex.site`. To audit other sites you need Tier 3. Until then those audits stop and say why.
+
 The first run on a new Daytona account builds a browser image. That takes a few minutes and happens once.
 
 ## Check that it works
