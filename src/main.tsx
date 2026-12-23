@@ -14,6 +14,7 @@ const Audit = lazy(() => import("./pages/audit"));
 const Finding = lazy(() => import("./pages/finding"));
 const Sites = lazy(() => import("./pages/sites"));
 const Site = lazy(() => import("./pages/site"));
+const Verify = lazy(() => import("./pages/verify"));
 
 function Pages() {
   const [path] = useLocation();
@@ -23,6 +24,7 @@ function Pages() {
         <Switch>
           <Route path="/" component={Home} />
           <Route path="/check" component={Check} />
+          <Route path="/verify" component={Verify} />
           <Route path="/e/:slug">{({ slug }) => <Evolution slug={slug} />}</Route>
           <Route path="/sites" component={Sites} />
           <Route path="/s/:siteId">{({ siteId }) => <Site siteId={siteId} />}</Route>
