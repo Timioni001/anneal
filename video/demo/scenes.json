@@ -1,0 +1,14 @@
+[
+{"id":"s01","text":"This is Anneal. It finds what your web app is giving away, and hands you proof that anyone can check."},
+{"id":"s02","text":"This test shop looks fine from the outside. And when somebody does report a problem, you usually get a screenshot, and you have to take their word for it."},
+{"id":"s03","text":"So give Anneal the address. We've already proved this shop is ours, so it runs the full security check. It opens every page in a real browser, and stops anything that would save."},
+{"id":"s04","text":"Less than a minute later, it's found five problems. The shop's script gives every visitor a Stripe secret key. Its settings file is wide open, and so is the admin page. Four customers' addresses are exposed too."},
+{"id":"s05","text":"Now the part that's different. Every security finding is sealed into a small file you can send to anyone. They paste it in, and their own browser checks the signature."},
+{"id":"s06","text":"Verified. Anneal issued it, and nothing's changed."},
+{"id":"s07","text":"Now change a single word, and it's rejected. Nobody can quietly edit the report."},
+{"id":"s08","text":"Each finding tells you how to see it yourself, and what to do next. It even comes with a test you can run."},
+{"id":"s09","text":"It catches everyday breakage too. Anneal pressed every button, and this discount button does nothing."},
+{"id":"s10","text":"The shop fixes all five, and we run it again. The score goes from fourteen to one hundred."},
+{"id":"s11","text":"And here's that test for the leaked key, running outside Anneal. On the broken shop, it fails. On the fixed shop, it passes."},
+{"id":"s12","text":"That's Anneal. A security audit you can check yourself."}
+]

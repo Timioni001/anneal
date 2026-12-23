@@ -1,0 +1,135 @@
+1
+00:00:00,350 --> 00:00:01,828
+This is Anneal.
+
+2
+00:00:01,828 --> 00:00:07,620
+It finds what your web app is giving away,
+and hands you proof that anyone can check.
+
+3
+00:00:08,450 --> 00:00:11,233
+This test shop looks
+fine from the outside.
+
+4
+00:00:11,233 --> 00:00:13,667
+And when somebody does report a problem,
+
+5
+00:00:13,667 --> 00:00:17,893
+you usually get a screenshot,
+and you have to take their word for it.
+
+6
+00:00:19,050 --> 00:00:21,137
+So give Anneal the address.
+
+7
+00:00:21,137 --> 00:00:25,572
+We've already proved this shop is ours,
+so it runs the full security check.
+
+8
+00:00:25,572 --> 00:00:30,580
+It opens every page in a real browser,
+and stops anything that would save.
+
+9
+00:00:32,950 --> 00:00:36,776
+Less than a minute later,
+it's found five problems.
+
+10
+00:00:36,776 --> 00:00:40,907
+The shop's script gives every
+visitor a Stripe secret key.
+
+11
+00:00:40,907 --> 00:00:45,037
+Its settings file is wide open,
+and so is the admin page.
+
+12
+00:00:45,037 --> 00:00:48,307
+Four customers' addresses are exposed too.
+
+13
+00:00:49,750 --> 00:00:51,837
+Now the part that's different.
+
+14
+00:00:51,837 --> 00:00:56,793
+Every security finding is sealed into
+a small file you can send to anyone.
+
+15
+00:00:56,793 --> 00:01:00,693
+They paste it in, and their own
+browser checks the signature.
+
+16
+00:01:01,050 --> 00:01:02,311
+Verified.
+
+17
+00:01:02,311 --> 00:01:05,624
+Anneal issued it, and nothing's changed.
+
+18
+00:01:06,350 --> 00:01:10,089
+Now change a single word,
+and it's rejected.
+
+19
+00:01:10,089 --> 00:01:13,011
+Nobody can quietly edit the report.
+
+20
+00:01:14,750 --> 00:01:19,489
+Each finding tells you how to see
+it yourself, and what to do next.
+
+21
+00:01:19,489 --> 00:01:21,933
+It even comes with a test you can run.
+
+22
+00:01:23,250 --> 00:01:26,033
+It catches everyday breakage too.
+
+23
+00:01:26,033 --> 00:01:30,954
+Anneal pressed every button,
+and this discount button does nothing.
+
+24
+00:01:32,350 --> 00:01:35,915
+The shop fixes all five,
+and we run it again.
+
+25
+00:01:35,915 --> 00:01:39,533
+The score goes from
+fourteen to one hundred.
+
+26
+00:01:42,350 --> 00:01:46,480
+And here's that test for the leaked key,
+running outside Anneal.
+
+27
+00:01:46,480 --> 00:01:49,659
+On the broken shop, it fails.
+
+28
+00:01:50,746 --> 00:01:53,493
+On the fixed shop, it passes.
+
+29
+00:01:56,017 --> 00:01:57,321
+That's Anneal.
+
+30
+00:01:57,321 --> 00:02:00,243
+A security audit you can check yourself.

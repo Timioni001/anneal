@@ -1,0 +1,7 @@
+node_modules
+raw
+public
+build
+*.log
+shop/convex/_generated
+test-results
