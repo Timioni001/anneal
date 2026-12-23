@@ -1,44 +1,78 @@
-# Anneal
+# Hackathon log
 
 - **Project:** Anneal
 - **Event:** Build Break
-- **What it does:** Anneal opens your web app in a real browser and looks for what it gives away: leaked keys, private data sent before sign-in, cookies scripts can read, open files, open admin pages and APIs any website can read. The security check runs only after you prove the site is yours, and it only reads. Each security finding is sealed into a **Proof Capsule**, a file signed with a post-quantum signature, so whoever you hand it to can check in their own browser that Anneal issued it and nothing changed. Anneal also finds buttons that do nothing and pages that break, writes and tests fixes for them (Heal), and breeds faster versions of an app (Evolve).
+- **What it does:** Anneal opens your web app in a real browser, finds what it gives away, and seals each security finding into a signed file that anyone can check.
 - **Live app:** https://rapid-firefly-283.convex.site
 - **Repo:** https://github.com/Timioni001/anneal
 - **Frontend:** Convex static hosting
-- **Convex deployment:** rapid-firefly-283
-- **Components:** workflow, workpool, rate-limiter, static-hosting
-- **Partner stack:** convex, daytona, firecrawl, sentry, cloudflare, elevenlabs, resend, anthropic
-- **Convex features:** queries with live updates, mutations, Node actions, durable workflows, scheduled functions, cron jobs, file storage, pagination, indexes
-- **Auth:** none. Each browser holds a random id that controls the sites it added. Security findings and their capsules are shown only to the browser that added the site.
-- **AI models:** Claude Opus 5.6 writes code changes in Evolve and patches in Heal, unless `ANTHROPIC_MODEL` names another Claude model. Finding and confirming security problems uses fixed rules and no model. ElevenLabs speaks the audit briefing.
-- **Started:** 2026-12-22
-- **Last updated:** 2026-12-23
-
-## The Proof Capsule
-
-A security report is easy to edit and hard to check. A capsule holds one finding with its secrets masked and the steps to see it again, signed with **ML-DSA-65 (FIPS 204)**. Paste it on `/verify` and the page checks the signature in your browser and compares the key with the one Anneal publishes. A changed capsule fails, and so does one sealed with somebody else's key.
-
-What the signature proves is that Anneal issued the record and that it is unchanged. It does not prove the site still has the problem. The steps in the capsule are there to check that.
-
-- `shared/seal.ts` signs and verifies. The same code runs in the backend and in the browser.
-- `shared/proofCapsule.ts` defines the capsule and the exact bytes that are signed.
-- `convex/node/sealing.ts` makes the signing key on first use and seals findings. `convex/capsules.ts` stores them. No public function returns the secret key.
-- `src/pages/verify.tsx` is the verifier.
-
-## What it does not do yet
-
-- It does not test sign-in, or whether one user can open another user's data. The logic for that second check is written and unit tested (`shared/accessControl.ts`, `shared/accessRun.ts`), but no audit runs it.
+- **Convex deployment:** https://rapid-firefly-283.convex.cloud
+- **Components:** @convex-dev/workflow, @convex-dev/rate-limiter, @convex-dev/static-hosting
+- **Partner stack:** convex, firecrawl, daytona, sentry
+- **Convex features:** schema, indexes, queries, realtime queries, paginated queries, mutations, actions, scheduled functions, crons, file storage
+- **Auth:** none
+- **AI models:** claude-opus-5-6
+- **Started:** 2026-12-22T14:58:54Z
+- **Last updated:** 2026-12-23T11:13:41Z
 
 ## Partner evidence
 
-- **Convex:** `convex/pipeline.ts` runs each audit as one durable workflow (map → probe → group → seal) and compares it with every earlier run. `convex/audits.ts` streams pages, buttons and findings live. `convex/capsules.ts` + `convex/schema.ts` store the signing key and sealed capsules; file storage holds the spoken briefing. `convex/convex.config.ts` registers the components.
-- **Daytona:** `convex/node/sandbox.ts` starts a fresh sandbox per phase, always deleted at the end. The browser (`probe/`) and the copy of the repo that Heal patches and tests (`convex/node/healing.ts`) run there. The security check runs from the same sandbox, against sites whose owner is verified.
-- **Firecrawl:** `convex/node/mapping.ts` maps the site and reads each page's title, links and forms, which decides what gets opened first.
-- **Sentry:** `convex/node/grouping.ts` sends each error with a fingerprint and reads back which issue it joined; `convex/node/sentryApi.ts` can also read the owner's own production issues so real-visitor failures are opened first.
-- **Cloudflare:** `convex/node/scan.ts` submits the target to Cloudflare URL Scanner during recon as an unlisted scan, linked on the report.
-- **ElevenLabs:** `convex/node/voice.ts` speaks a security briefing (counts and categories only, never a secret) and stores the audio in Convex for the owner to play.
-- **Resend:** `convex/node/email.ts` emails the owner the report with a verify link for each proof capsule.
-- **Anthropic (Claude):** `convex/node/rewriting.ts` and `convex/node/healing.ts` write code changes and patches.
+- **Convex:** each audit is a durable workflow that streams its progress to the page, with daily re-checks, rate limits, stored screenshots and the hosted interface (`convex/pipeline.ts`, `convex/audits.ts`, `convex/crons.ts`, `convex/convex.config.ts`)
+- **Firecrawl:** maps the site and reads each page's title, links and forms, which decides what gets opened first (`convex/node/mapping.ts`)
+- **Daytona:** every audit runs a real browser in a new sandbox that is deleted afterwards. Heal and Evolve also run repo code there and nowhere else (`convex/node/sandbox.ts`, `convex/node/probing.ts`, `convex/node/healing.ts`, `convex/node/evolving.ts`)
+- **Sentry:** groups errors into findings. If an owner links their own project, pages that failed for real visitors are opened first (`convex/node/grouping.ts`, `convex/node/sentryApi.ts`)
 
-Cloudflare, ElevenLabs, Resend and Anthropic each need their key on the deployment. Without it that feature is off.
+## Try it
+
+1. Open https://rapid-firefly-283.convex.site and enter `rapid-firefly-283.convex.site`. Anneal audits itself in under a minute, and you can watch each step arrive.
+2. To run the security check, use a site of your own on `*.convex.site`. Add it, prove it is yours with a meta tag or a file, and audit it again.
+3. Open **Proofs**, download one, and paste it at `/verify`. Then change one word and watch it fail.
+
+The demo video is in `video/demo/demo.mp4` (2:03).
+
+## The Proof Capsule
+
+A screenshot of a security problem can be edited. A Proof Capsule holds one finding, with secrets masked and the steps to see it again, signed with ML-DSA-65 (FIPS 204, a post-quantum signature). The verifier checks it in the reader's own browser, against the key Anneal publishes.
+
+The signature proves that Anneal issued the record and that nothing changed. It does not prove that the site still has the problem, so the capsule carries the steps to check that.
+
+Code: `shared/proofCapsule.ts`, `shared/seal.ts`, `convex/node/sealing.ts`, `convex/capsules.ts`, `src/pages/verify.tsx`.
+
+## What is live and what is not
+
+- **Live:** audits, the security check for verified owners, Proof Capsules, the verifier, button presses and daily re-checks.
+- **Needs a key that is not set yet:** Heal and Claude's rewrites in Evolve (Anthropic), the spoken briefing (ElevenLabs), the emailed report (Resend) and an extra scan (Cloudflare). The code is in the repo, and each stays off until its key is set.
+- **Limited:** the current Daytona plan only reaches a list of hosts, such as `*.convex.site`. Audits of other sites stop and say why.
+- **Written and unit tested, but no audit runs it:** checking whether one user can open another user's data (`shared/accessControl.ts`, `shared/accessRun.ts`).
+
+Fixed rules decide every security finding. No model is involved.
+
+## Log
+
+### 2026-12-22 - a9503f5
+
+Built the first version: map a site, open its pages in a sandboxed browser, group the errors, and check it again every day. Added the live interface, tested it at six screen sizes, and put it online with Convex static hosting. Convex features: schema, indexes, durable workflow, crons, file storage (`convex/pipeline.ts`, `convex/schema.ts`, `src/`).
+
+### 2026-12-22 - 120edab
+
+Anneal now presses buttons and reports the ones that break or do nothing, while anything they try to save is stopped. Added the security check for verified owners. It only reads and never stores a secret. Ran the first audit on the live services: Firecrawl mapped Anneal's own site and Daytona opened it (`probe/`, `shared/security.ts`, `convex/node/pressing.ts`).
+
+### 2026-12-22 - 64019b3
+
+Added Evolve. It breeds faster versions of a public repo on three Daytona machines, destroys any that behave differently, and races the winner against the original on a machine it has not used (`convex/evolution.ts`, `probe/judge.ts`, `shared/evolve.ts`).
+
+### 2026-12-23 - 896def1
+
+Added the Proof Capsule. Every confirmed security finding is sealed with ML-DSA-65 and shown on the audit, and a public page verifies it in the browser (`shared/seal.ts`, `convex/capsules.ts`, `src/pages/verify.tsx`).
+
+### 2026-12-23 - 7288cbe
+
+Made the security audit the main story and deployed it. Added optional ElevenLabs, Resend and Cloudflare features, which stay off without a key. Audits now say when the sandbox was blocked instead of blaming the site (`convex/node/voice.ts`, `convex/node/email.ts`, `convex/node/scan.ts`).
+
+### 2026-12-23 - bbe7cbd
+
+Recorded the demo video from the real interface. On a test shop with planted mistakes, Anneal found five problems and scored it 14. After the fixes it scored 100. The test Anneal wrote for the leaked key failed on the broken shop and passed on the fixed one. The recording ran locally with stand-ins for Firecrawl, Daytona and Sentry (`video/demo/report.md`).
+
+### 2026-12-23 - working tree
+
+Audited the live app again on the real Firecrawl and Daytona services: two pages, 40 seconds, no problems found, score 100.

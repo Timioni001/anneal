@@ -1,6 +1,6 @@
 # Brief: Anneal demo video
 
-**Event:** Build Break, week 2 (closes Sunday Dec 27, 2026, 11:59 PM PT). The event site, its full text for agents, its repo and its skill say nothing about a demo video, so there is no length limit to follow. A submission needs a live URL and a public GitHub repo. Length used: 2:00 to 2:45.
+**Event:** Build Break, week 2 (closes Sunday Dec 27, 2026, 11:59 PM PT). The submission form asks for a video of 3 minutes or less, and for a live URL and a public GitHub repo. Length used: 2:00 to 2:45.
 
 **What it does:** Anneal opens your web app in a real browser, finds what it gives away, and seals each security finding into a signed file that anyone can check.
 

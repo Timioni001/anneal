@@ -9,7 +9,7 @@ Anneal opens your web app in a real browser and looks for what it gives away: le
 
 ElevenLabs can read the result aloud, Resend can email it, and Cloudflare URL Scanner adds a scan of its own. Each is off until its key is set.
 
-[API.md](API.md) lists the functions a client can call. [ARCHITECTURE.md](ARCHITECTURE.md) explains the pipeline and what each service is for. [hackathon.md](hackathon.md) is the submission summary.
+[API.md](API.md) lists the functions a client can call. [ARCHITECTURE.md](ARCHITECTURE.md) explains the pipeline and what each service is for. [hackathon.md](hackathon.md) is the build log.
 
 ## Set up
 
