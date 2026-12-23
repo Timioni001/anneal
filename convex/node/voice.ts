@@ -16,9 +16,7 @@ export const generate = action({
   args: { auditId: v.id("audits"), clientId: v.string() },
   returns: v.null(),
   handler: async (ctx, { auditId, clientId }) => {
-    if (!(await ctx.runQuery(internal.sponsors.ownsAudit, { auditId, clientId }))) {
-      throw userError("not_yours", "Only the browser that added this site can do that.");
-    }
+    await ctx.runMutation(internal.sponsors.claim, { auditId, clientId, what: "voice" });
     const data = await ctx.runQuery(internal.sponsors.briefing, { auditId });
     if (!data) throw userError("gone", "That audit is gone.");
 

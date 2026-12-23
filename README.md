@@ -1,12 +1,13 @@
 # Anneal
 
-A cyber auditor that issues proof you can check for yourself.
+A security audit you can check yourself.
 
-Give Anneal an app whose owner is verified and it attacks a **sandboxed copy**, never the live site, the way an attacker would: broken access control, leaked secrets, exposed private data, open admin pages, open CORS. Nothing is a finding unless Anneal actually broke in and can repeat it. Every confirmed break-in is sealed into a **Proof Capsule** — a post-quantum–signed (ML-DSA-65 / FIPS 204), offline-verifiable, replayable record — so anyone can confirm, without trusting Anneal and without re-running the attack, that Anneal issued it and nothing changed. Paste one at `/verify`.
+Anneal opens your web app in a real browser and looks for what it gives away: leaked keys, private data, readable sign-in cookies, open files, open admin pages and APIs any website can read. Each security finding is sealed into a **Proof Capsule**, signed with ML-DSA-65 (FIPS 204). Whoever you hand it to can paste it at `/verify` and check that Anneal issued it and nothing changed.
 
-- **Audit** needs a URL whose owner is verified. It confirms security findings on a sandboxed copy and seals each into a proof capsule. ElevenLabs can speak the briefing; Resend can email the report with a verify link per capsule; Cloudflare URL Scanner adds an independent recon scan.
-- **Evolve** needs a public GitHub repo. It breeds faster versions of the code on cloud machines, races the winner against the original, and hands you a patch.
-- **Health check / Heal** needs a URL. It opens a live site, finds dead buttons and broken pages, and (with a repo) writes and tests fixes.
+- **Audit** needs a URL. It finds broken pages on any site. Once you prove the site is yours it also presses the buttons and runs the security check, which only reads. With a public repo, Heal writes fixes and tests them on a copy.
+- **Evolve** needs a public GitHub repo. It breeds faster versions of the app, races the winner against the original and hands you a patch.
+
+ElevenLabs can read the result aloud, Resend can email it, and Cloudflare URL Scanner adds a scan of its own. Each is off until its key is set.
 
 [API.md](API.md) lists the functions a client can call. [ARCHITECTURE.md](ARCHITECTURE.md) explains the pipeline and what each service is for. [hackathon.md](hackathon.md) is the submission summary.
 
@@ -31,12 +32,12 @@ Set these on the Convex deployment, not in a local file, with `npx convex env se
 | `SENTRY_ORG`              | Slug of your Sentry org                                                       |
 | `SENTRY_FINDINGS_PROJECT` | Slug of the project behind the DSN                                            |
 | `ANTHROPIC_API_KEY`       | Anthropic API key. Claude writes code. Evolve works without it, Heal does not |
-| `ELEVENLABS_API_KEY`      | ElevenLabs key, for the spoken audit briefing                                  |
-| `RESEND_API_KEY`          | Resend key, for emailing the report and capsule verify links                   |
+| `ELEVENLABS_API_KEY`      | ElevenLabs key, for the spoken audit briefing                                 |
+| `RESEND_API_KEY`          | Resend key, for emailing the report and capsule verify links                  |
 
 The proof capsule signing key is generated and stored on the deployment on first use — there is no key to set.
 
-Optional: `ANTHROPIC_MODEL` picks another Claude model for patches. `ELEVENLABS_VOICE_ID` and `ELEVENLABS_MODEL` choose the voice and model. `RESEND_FROM` sets the sender (defaults to Resend's shared test address, which only reaches your own inbox until you verify a domain). `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` turn on the Cloudflare URL Scanner recon scan. `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
+Optional: `ANTHROPIC_MODEL` picks another Claude model for patches. `ELEVENLABS_VOICE_ID` and `ELEVENLABS_MODEL` choose the voice and model. `RESEND_FROM` sets the sender (defaults to Resend's shared test address, which only reaches your own inbox until you verify a domain). `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` turn on an unlisted Cloudflare URL Scanner scan of every audited site. `DAYTONA_API_URL`, `FIRECRAWL_API_URL` and `SENTRY_API_URL` point at self-hosted versions. `HTTPS_PROXY` is used if your deployment can only reach the internet through a proxy.
 
 Then run `npx convex run node/checkKeys:run`. It tries every key for real and says which one has a problem.
 

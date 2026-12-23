@@ -14,6 +14,11 @@ const limiter = new RateLimiter(components.rateLimiter, {
   runPerClient: { kind: "token bucket", rate: 3, period: HOUR, capacity: 3 },
   runsGlobal: { kind: "token bucket", rate: 3, period: HOUR, capacity: 8 },
   patchTokens: { kind: "token bucket", rate: LIMITS.llmTokensPerDay, period: 24 * HOUR },
+  // Both spend the operator's money, and email reaches people outside Anneal.
+  emailPerClient: { kind: "token bucket", rate: 5, period: HOUR, capacity: 5 },
+  emailsGlobal: { kind: "token bucket", rate: 20, period: HOUR, capacity: 20 },
+  voicePerClient: { kind: "token bucket", rate: 5, period: HOUR, capacity: 5 },
+  voicesGlobal: { kind: "token bucket", rate: 20, period: HOUR, capacity: 20 },
   verify: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
 });
 
@@ -25,10 +30,20 @@ type LimitName =
   | "healGlobal"
   | "verify"
   | "runPerClient"
-  | "runsGlobal";
+  | "runsGlobal"
+  | "emailPerClient"
+  | "emailsGlobal"
+  | "voicePerClient"
+  | "voicesGlobal";
 
 /** Limits that everybody shares. */
-const BUSY = { auditsGlobal: "audits", healGlobal: "Heal audits", runsGlobal: "evolutions" };
+const BUSY = {
+  auditsGlobal: "audits",
+  healGlobal: "Heal audits",
+  runsGlobal: "evolutions",
+  emailsGlobal: "emails",
+  voicesGlobal: "briefings",
+};
 
 export async function enforceLimit(ctx: MutationCtx, name: LimitName, key?: string): Promise<void> {
   const { ok, retryAfter } = await limiter.limit(ctx, name, key === undefined ? {} : { key });

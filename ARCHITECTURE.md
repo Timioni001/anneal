@@ -1,6 +1,6 @@
 # Architecture
 
-Anneal does two jobs. **Evolve** improves an app by breeding versions of its code. The **health check** (Watch and Heal) finds what is broken on a live site, and confirms security findings on a sandboxed copy, sealing each into a verifiable **proof capsule** (see below). They share the sandboxes, the button presser and the interface.
+Anneal does two jobs. **Evolve** improves an app by breeding versions of its code. The **health check** (Watch and Heal) finds what is broken on a live site, and, once the owner is verified, what it gives away. Each security finding is sealed into a **proof capsule** (see below). They share the sandboxes, the button presser and the interface.
 
 # Evolve
 
@@ -127,7 +127,7 @@ It does not log in, test for injection, or read answers that arrive over a Conve
 
 ## Proof capsules
 
-A security finding is only ever confirmed by observation: the probe actually saw the leaked secret, the open answer, the readable cookie or (for broken access control) one account receiving another account's data, on a sandboxed copy of an owner-verified app. After grouping, `convex/node/grouping.ts` turns each confirmed security finding into a **Proof Capsule** and seals it.
+The security check runs on the live site from the probe's sandbox, and only when the owner is verified. A finding needs an answer from the site that shows it: a key in a script, private data in a response, a cookie scripts can read, a file or admin page that opened. After grouping, `convex/node/grouping.ts` turns each one into a **Proof Capsule** and seals it. If sealing fails, the finding stays and the audit goes on.
 
 ```
 grouping ── buildSecurityCapsule ── sealing.sealFinding ── capsules table
@@ -136,17 +136,18 @@ grouping ── buildSecurityCapsule ── sealing.sealFinding ── capsules 
 
 - **The capsule** (`shared/proofCapsule.ts`) is the finding reduced to a masked, repeatable record: category, target, a masked marker and the steps to see it again. It never holds a raw secret, and a safety net refuses to seal one that does.
 - **The seal** (`shared/seal.ts`) is an ML-DSA-65 (FIPS 204) signature over the capsule's canonical bytes. Anneal's one signing key is generated on first use and stored in `sealKeys`; only internal functions read the secret half, and it never reaches the sandbox.
-- **Verifying** is the same code in the browser. `src/pages/verify.tsx` checks a capsule offline — no account, no backend trust, no re-running the attack — and, when it can reach the backend, confirms the signature against the published key from `capsules.publishedKey`.
+- **Verifying** is the same code in the browser (`src/pages/verify.tsx`). The signature alone only shows that the capsule is unchanged, because anyone can sign with a key of their own. So the page also compares the key with `capsules.publishedKey`, and says so when it could not.
+- **Reading** a capsule takes its digest, which is part of the link. `capsules.forAudit` lists them to the owner only.
 
-The broken-access-control engine (`shared/accessControl.ts`, `shared/accessRun.ts`) plans the id-swap attempts between two accounts, judges each answer, and seals only a real break-in.
+`shared/accessControl.ts` and `shared/accessRun.ts` hold the logic for testing whether one account can read another's data. No audit runs it yet: it needs a way to sign in as two users.
 
 ## Sponsor touchpoints
 
-- **Cloudflare URL Scanner** (`convex/node/scan.ts`) submits the target during recon for an independent scan, best-effort, linked on the report.
+- **Cloudflare URL Scanner** (`convex/node/scan.ts`) asks for an unlisted scan of the site and links it on the report. If it fails the audit goes on.
 - **ElevenLabs** (`convex/node/voice.ts`) speaks the briefing (counts and categories only) and stores the audio in Convex.
-- **Resend** (`convex/node/email.ts`) emails the report with a verify link per capsule.
+- **Resend** (`convex/node/email.ts`) emails the report with a verify link per capsule. Links always point at this deployment.
 
-All three read their keys from the Convex environment and are optional: without a key, the feature is simply off.
+Each is off until its key is set. Emails and briefings are limited per browser and in total.
 
 ## Safety
 

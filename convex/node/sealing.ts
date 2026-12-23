@@ -12,8 +12,7 @@ async function signingKey(ctx: ActionCtx): Promise<{ publicKey: string; secretKe
   const existing = await ctx.runQuery(internal.capsules.currentKey, {});
   if (existing) return existing;
   const { publicKey, secretKey } = makeKeyPair();
-  await ctx.runMutation(internal.capsules.storeKey, { publicKey, secretKey, alg: "ML-DSA-65" });
-  return { publicKey, secretKey, alg: "ML-DSA-65" };
+  return await ctx.runMutation(internal.capsules.storeKey, { publicKey, secretKey, alg: "ML-DSA-65" });
 }
 
 /** Builds Anneal's key on first use, so the published key exists before any audit seals anything. */

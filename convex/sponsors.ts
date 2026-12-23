@@ -1,18 +1,33 @@
 import { v } from "convex/values";
 import { briefingScript } from "../shared/briefing";
 import { CATEGORY_NAMES } from "../shared/proofCapsule";
-import { isOwner } from "./access";
+import { isOwner, requireOwnSite, userError } from "./access";
 import { internalMutation, internalQuery, query } from "./_generated/server";
+import { enforceLimit } from "./limits";
 import { vSeverityCounts } from "./validators";
 
-/** Whether this browser owns the audited site. Sponsor features are owner-only. */
-export const ownsAudit = internalQuery({
-  args: { auditId: v.id("audits"), clientId: v.optional(v.string()) },
-  returns: v.boolean(),
-  handler: async (ctx, { auditId, clientId }) => {
+/** Lets the owner use a paid extra, and counts it against the limits. Throws for anyone else. */
+export const claim = internalMutation({
+  args: { auditId: v.id("audits"), clientId: v.string(), what: v.union(v.literal("email"), v.literal("voice")) },
+  returns: v.null(),
+  handler: async (ctx, { auditId, clientId, what }) => {
     const audit = await ctx.db.get("audits", auditId);
-    return audit ? await isOwner(ctx, audit.siteId, clientId) : false;
+    if (!audit) throw userError("gone", "That audit is gone.");
+    await requireOwnSite(ctx, audit.siteId, clientId);
+    await enforceLimit(ctx, what === "email" ? "emailPerClient" : "voicePerClient", clientId);
+    await enforceLimit(ctx, what === "email" ? "emailsGlobal" : "voicesGlobal");
+    return null;
   },
+});
+
+/** Which extras this deployment has a key for, so the report only offers what works. */
+export const available = query({
+  args: {},
+  returns: v.object({ email: v.boolean(), voice: v.boolean() }),
+  handler: () => ({
+    email: Boolean(process.env.RESEND_API_KEY?.trim()),
+    voice: Boolean(process.env.ELEVENLABS_API_KEY?.trim()),
+  }),
 });
 
 /** The spoken briefing's words, built from the audit's own counts and sealed capsules. */

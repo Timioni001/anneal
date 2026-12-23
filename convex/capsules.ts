@@ -15,12 +15,16 @@ const publicCapsule = (row: Doc<"capsules">) => ({
   sealed: row.sealed,
 });
 
-/** Stores a freshly generated signing key. Called once by the node action that makes it. */
+/** Stores a new signing key and returns the one in use. Two audits may race here: the first key wins. */
 export const storeKey = internalMutation({
   args: { publicKey: v.string(), secretKey: v.string(), alg: v.string() },
-  returns: v.id("sealKeys"),
-  handler: async (ctx, { publicKey, secretKey, alg }) =>
-    await ctx.db.insert("sealKeys", { publicKey, secretKey, alg, createdAt: Date.now() }),
+  returns: v.object({ publicKey: v.string(), secretKey: v.string(), alg: v.string() }),
+  handler: async (ctx, key) => {
+    const row = await ctx.db.query("sealKeys").withIndex("by_created").order("desc").first();
+    if (row) return { publicKey: row.publicKey, secretKey: row.secretKey, alg: row.alg };
+    await ctx.db.insert("sealKeys", { ...key, createdAt: Date.now() });
+    return key;
+  },
 });
 
 /** The current signing key, secret included. Internal only: no public function returns this. */

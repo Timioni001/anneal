@@ -62,6 +62,14 @@ describe("signing key", () => {
     const internalKey = await t.query(internal.capsules.currentKey, {});
     expect(internalKey?.secretKey).toBe("sec");
   });
+
+  it("keeps the first key when two audits make one at the same time", async () => {
+    const t = setup();
+    const first = { publicKey: "pub", secretKey: "sec", alg: "ML-DSA-65" };
+    await t.mutation(internal.capsules.storeKey, first);
+    const used = await t.mutation(internal.capsules.storeKey, { ...first, publicKey: "pub2", secretKey: "sec2" });
+    expect(used).toEqual(first);
+  });
 });
 
 describe("capsules", () => {

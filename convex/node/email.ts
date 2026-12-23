@@ -14,20 +14,19 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * to Resend's shared test sender (which only reaches your own address until you verify a domain).
  */
 export const emailReport = action({
-  args: { auditId: v.id("audits"), to: v.string(), appUrl: v.string(), clientId: v.string() },
+  args: { auditId: v.id("audits"), to: v.string(), clientId: v.string() },
   returns: v.object({ sent: v.boolean() }),
-  handler: async (ctx, { auditId, to, appUrl, clientId }) => {
+  handler: async (ctx, { auditId, to, clientId }) => {
     if (!EMAIL.test(to)) throw userError("bad_email", "That does not look like an email address.");
-    if (!(await ctx.runQuery(internal.sponsors.ownsAudit, { auditId, clientId }))) {
-      throw userError("not_yours", "Only the browser that added this site can do that.");
-    }
+    await ctx.runMutation(internal.sponsors.claim, { auditId, clientId, what: "email" });
     const data = await ctx.runQuery(internal.sponsors.emailData, { auditId });
     if (!data) throw userError("gone", "That audit is gone.");
     const capsules = await ctx.runQuery(internal.sponsors.emailCapsules, { auditId });
 
     const input = {
       origin: data.origin,
-      appUrl,
+      // Never taken from the caller, who could otherwise mail out links to anywhere.
+      appUrl: requireEnv("CONVEX_SITE_URL"),
       shareSlug: data.shareSlug,
       findingCounts: data.findingCounts,
       capsules,
@@ -46,8 +45,8 @@ export const emailReport = action({
       }),
     });
     if (!response.ok) {
-      const body = await response.text();
-      throw userError("resend", `Resend refused the email (${response.status}). ${body.slice(0, 160)}`);
+      console.error("resend", response.status, (await response.text()).slice(0, 300));
+      throw userError("resend", `The email could not be sent (${response.status}).`);
     }
     return { sent: true };
   },

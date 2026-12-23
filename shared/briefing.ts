@@ -59,12 +59,12 @@ export function briefingScript(input: BriefingInput): string {
 
   if (input.securityCount > 0) {
     lines.push(
-      `It confirmed ${input.securityCount} security ${input.securityCount === 1 ? "finding" : "findings"} by breaking in on a copy of your app.`,
+      `It confirmed ${input.securityCount} security ${input.securityCount === 1 ? "finding" : "findings"} in what your site sends to anyone.`,
     );
     if (input.provenCategories.length > 0) {
-      lines.push(`The proven categories are ${list(input.provenCategories)}.`);
+      lines.push(`They are about ${list(input.provenCategories)}.`);
     }
-    lines.push("Each one is sealed in a proof capsule you can verify for yourself. Start with the critical findings.");
+    lines.push("Each one is sealed in a proof capsule that anyone you share it with can check. Start with the critical findings.");
   }
 
   return lines.join(" ");

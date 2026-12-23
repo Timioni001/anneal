@@ -40,19 +40,20 @@ All of them update live when you subscribe.
 | `capsules.byDigest`      | `digest`                                               | One sealed proof capsule, for the verify page. Public by design, or `null`   |
 | `capsules.forAudit`      | `auditId`, `clientId?`                                 | The audit's sealed capsules. Owner only; anyone else gets `[]`               |
 | `capsules.publishedKey`  | —                                                      | Anneal's published signing key `{ publicKey, alg }`, or `null`               |
+| `sponsors.available`     | none                                                   | `{ email, voice }`: which extras have a key on this deployment               |
 | `sponsors.voice`         | `auditId`, `clientId?`                                 | The spoken briefing `{ url, script }`, owner only, or `null`                 |
-| `sponsors.scan`          | `auditId`                                              | The Cloudflare URL Scanner result link `{ resultUrl }`, or `null`           |
+| `sponsors.scan`          | `auditId`                                              | The Cloudflare URL Scanner result link `{ resultUrl }`, or `null`            |
 
 Security findings are private. Pass the `clientId` that added the site to get them, and the counts and score that include them. Without it they are left out as if they did not exist. The report never holds them.
 
 ## Actions
 
-| Function                      | Arguments                | Returns                                                              |
-| ----------------------------- | ------------------------ | -------------------------------------------------------------------- |
-| `reports.getPatchDownloadUrl` | `findingId`, `clientId?` | A URL for the patch file, or `null`                                  |
-| `reports.getAuditReport`      | `auditId`                | The audit with its pages, controls, findings and steps in one object |
-| `node.voice.generate`         | `auditId`, `clientId`    | Speaks the audit briefing with ElevenLabs and stores it. Owner only  |
-| `node.email.emailReport`      | `auditId`, `to`, `appUrl`, `clientId` | Emails the report and a verify link per capsule, with Resend. Owner only. `{ sent }` |
+| Function                      | Arguments                   | Returns                                                                              |
+| ----------------------------- | --------------------------- | ------------------------------------------------------------------------------------ |
+| `reports.getPatchDownloadUrl` | `findingId`, `clientId?`    | A URL for the patch file, or `null`                                                  |
+| `reports.getAuditReport`      | `auditId`                   | The audit with its pages, controls, findings and steps in one object                 |
+| `node.voice.generate`         | `auditId`, `clientId`       | Speaks the audit briefing with ElevenLabs and stores it. Owner only                  |
+| `node.email.emailReport`      | `auditId`, `to`, `clientId` | Emails the report and a verify link per capsule, with Resend. Owner only. `{ sent }` |
 
 ## Values
 

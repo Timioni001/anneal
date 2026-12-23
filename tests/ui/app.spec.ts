@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type Page } from "@playwright/test";
+import { makeKeyPair, seal } from "../../shared/seal";
 
 const CLIENT = "ui-tests-0123456789abcdef";
 const SIZES = [
@@ -47,7 +48,7 @@ async function findPaths(page: Page): Promise<Paths> {
   await page.getByRole("link", { name: /TypeError/ }).click();
   await expect(page.getByRole("heading", { name: "Repro test" })).toBeVisible();
   const finding = new URL(page.url()).pathname;
-  await page.goto("/");
+  await page.goto("/evolve");
   await page
     .getByRole("main")
     .getByRole("link", { name: /Example shop/ })
@@ -68,12 +69,15 @@ for (const size of SIZES) {
     for (const path of [
       "/",
       "/check",
+      "/evolve",
+      "/verify",
       run,
       "/sites",
       site,
       `${site}?tab=bugs`,
       `${site}?tab=settings`,
       audit,
+      `${audit}?tab=proofs`,
       `${audit}?tab=buttons`,
       `${audit}?tab=pages`,
       `${audit}?tab=activity`,
@@ -119,12 +123,15 @@ for (const theme of ["light", "dark"]) {
     for (const path of [
       "/",
       "/check",
+      "/evolve",
+      "/verify",
       run,
       "/sites",
       site,
       `${site}?tab=bugs`,
       `${site}?tab=settings`,
       audit,
+      `${audit}?tab=proofs`,
       `${audit}?tab=buttons`,
       `${audit}?tab=pages`,
       `${audit}?tab=activity`,
@@ -161,7 +168,7 @@ test("explains a bad address and a private one before sending anything", async (
 });
 
 test("explains a bad repo before sending anything", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/evolve");
   const repo = page.getByLabel("Your public GitHub repo");
   for (const bad of ["", "https://gitlab.com/a/b"]) {
     await repo.fill(bad);
@@ -209,6 +216,8 @@ test("keeps the chosen tab in the address, by keyboard too", async ({ page }) =>
   const { audit } = await findPaths(page);
   await page.goto(audit);
   await page.getByRole("tab", { name: /Findings/ }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page).toHaveURL(/tab=proofs/);
   await page.keyboard.press("ArrowRight");
   await expect(page).toHaveURL(/tab=buttons/);
   await page.keyboard.press("ArrowRight");
@@ -284,6 +293,7 @@ test("shows security findings to the owner and not to someone with the link", as
   await page.goto(audit);
   await expect(page.getByRole("link", { name: /TypeError/ })).toBeVisible();
   await expect(leak).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: /Proofs/ })).toHaveCount(0);
   // The number in the headline must not give it away either.
   expect(parseInt(await page.locator("h1").innerText())).toBe(mine - 1);
 });
@@ -305,4 +315,26 @@ test("keeps shared pages out of search engines, and only those", async ({ page }
   }
   await page.getByRole("link", { name: "Evolve", exact: true }).first().click();
   await expect(tag).toHaveCount(0);
+});
+
+test("does not vouch for a capsule somebody else sealed, or one that was edited", async ({ page }) => {
+  const own = makeKeyPair();
+  const sealed = seal(
+    {
+      version: 1,
+      category: "open_admin",
+      target: { origin: "https://app.test", sandboxId: "watch", finishedAt: 1 },
+      finding: { summary: "/admin opens without signing in", markerField: "", maskedMarker: "", place: "" },
+      replay: [{ act: "open", method: "GET", url: "https://app.test/admin", note: "" }],
+      nonce: "n",
+      issuedAt: 1,
+    },
+    own.secretKey,
+  );
+  await page.goto("/verify");
+  await page.getByLabel("Capsule").fill(JSON.stringify(sealed));
+  await expect(page.getByText("Not issued by Anneal.")).toBeVisible();
+  sealed.capsule.finding.summary = "Nothing to see";
+  await page.getByLabel("Capsule").fill(JSON.stringify(sealed));
+  await expect(page.getByText("This capsule did not verify.")).toBeVisible();
 });

@@ -83,7 +83,7 @@ export function reportHtml(input: EmailInput): string {
   <div style="max-width:560px;margin:0 auto;padding:24px;">
     <div style="background:#fff;border:1px solid #eee;border-radius:12px;padding:24px;">
       <h1 style="font-size:20px;margin:0 0 4px;">Security report for ${site}</h1>
-      <p style="color:#666;margin:0 0 16px;font-size:14px;">Anneal audited a sandboxed copy of your app.</p>
+      <p style="color:#666;margin:0 0 16px;font-size:14px;">What Anneal found on your site.</p>
       ${counts ? `<p style="font-size:15px;margin:0 0 16px;">${counts}</p>` : `<p style="font-size:15px;margin:0 0 16px;color:#1b5e9b;">Nothing to report.</p>`}
       <a href="${app}/a/${esc(input.shareSlug)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-size:14px;">Open the full report</a>
       ${

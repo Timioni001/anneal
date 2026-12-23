@@ -109,12 +109,18 @@ function CapsuleRow({ capsule }: { capsule: Capsule }) {
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
-        <LinkButton href={`/verify?d=${capsule.digest}`} variant="glass">
+        <LinkButton href={`/verify?d=${capsule.digest}`}>
           <ShieldCheck className="size-4" /> Verify
         </LinkButton>
         <Button
           variant="ghost"
-          onClick={() => download(`anneal-proof-${capsule.digest.slice(0, 12)}.json`, JSON.stringify(capsule.sealed, null, 2), "application/json")}
+          onClick={() =>
+            download(
+              `anneal-proof-${capsule.digest.slice(0, 12)}.json`,
+              JSON.stringify(capsule.sealed, null, 2),
+              "application/json",
+            )
+          }
         >
           <Download className="size-4" /> Download proof
         </Button>
@@ -128,18 +134,13 @@ function Capsules({ capsules }: { capsules: Capsule[] | undefined }) {
   if (capsules.length === 0)
     return (
       <Empty title="No proofs yet">
-        A proof capsule is sealed for every security finding Anneal confirms. Each one is signed so anyone can verify,
-        offline, that Anneal issued it and nothing changed.
+        Each security finding gets one. The security check runs once you have proved the site is yours.
       </Empty>
     );
   return (
     <div className="space-y-4">
       <p className="text-sm text-ink-2">
-        Each capsule is a quantum-sealed, repeatable record of one confirmed finding. Share it, or its{" "}
-        <Link href="/verify" className="underline">
-          verify link
-        </Link>
-        , and anyone can check it without trusting Anneal or re-running the attack.
+        Send someone the file or the verify link. They can check that Anneal issued it and that nothing changed.
       </p>
       <ul className="space-y-3">
         {capsules.map((capsule) => (
@@ -306,13 +307,16 @@ function Changes({ audit }: { audit: PublicAudit }) {
 function Reporting({ audit }: { audit: PublicAudit }) {
   const scan = useQuery(api.sponsors.scan, { auditId: audit._id });
   const voice = useQuery(api.sponsors.voice, audit.isOwner ? { auditId: audit._id, clientId: clientId() } : "skip");
+  const can = useQuery(api.sponsors.available, {});
   const makeVoice = useAction(api.node.voice.generate);
   const sendEmail = useAction(api.node.email.emailReport);
   const [speaking, setSpeaking] = useState(false);
   const [sending, setSending] = useState(false);
   const [email, setEmail] = useState("");
 
-  if (!audit.isOwner && !scan) return null;
+  const canSpeak = audit.isOwner && (can?.voice || voice?.url);
+  const canMail = audit.isOwner && can?.email;
+  if (!canSpeak && !canMail && !scan) return null;
 
   const speak = () => {
     setSpeaking(true);
@@ -323,7 +327,7 @@ function Reporting({ audit }: { audit: PublicAudit }) {
   const mail = (event: FormEvent) => {
     event.preventDefault();
     setSending(true);
-    sendEmail({ auditId: audit._id, to: email, appUrl: location.origin, clientId: clientId() })
+    sendEmail({ auditId: audit._id, to: email, clientId: clientId() })
       .then(() => {
         toast.success("Report sent");
         setEmail("");
@@ -335,7 +339,7 @@ function Reporting({ audit }: { audit: PublicAudit }) {
   return (
     <Card className="space-y-4">
       <h2 className="text-heading">Report</h2>
-      {audit.isOwner && (
+      {canSpeak && (
         <div className="space-y-2">
           {voice?.url ? (
             <>
@@ -343,23 +347,24 @@ function Reporting({ audit }: { audit: PublicAudit }) {
               <p className="text-sm text-ink-2">{voice.script}</p>
             </>
           ) : (
-            <Button variant="glass" busy={speaking} onClick={speak}>
+            <Button busy={speaking} onClick={speak}>
               <Volume2 className="size-4" /> {speaking ? "Generating…" : "Hear the briefing"}
             </Button>
           )}
         </div>
       )}
-      {audit.isOwner && (
+      {canMail && (
         <form className="flex gap-2" onSubmit={mail}>
           <input
             type="email"
+            aria-label="Send the report to"
             required
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             placeholder="you@example.com"
-            className="min-w-0 flex-1 rounded-md border border-line bg-bg-2 px-3 py-2 text-sm outline-none focus:border-ink-3"
+            className="min-h-11 min-w-0 flex-1 rounded-md border border-line bg-bg-2 px-3 py-2 text-sm outline-none focus:border-ink-3"
           />
-          <Button type="submit" variant="glass" busy={sending}>
+          <Button type="submit" busy={sending}>
             <Mail className="size-4" /> Email
           </Button>
         </form>
@@ -442,7 +447,11 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
   const total = Object.values(audit.findingCounts).reduce((sum, count) => sum + count, 0);
   const asked = params.get("tab");
   const tab: Tab =
-    asked === "findings" || asked === "proofs" || asked === "buttons" || asked === "pages" || asked === "activity"
+    asked === "findings" ||
+    (asked === "proofs" && audit.isOwner) ||
+    asked === "buttons" ||
+    asked === "pages" ||
+    asked === "activity"
       ? asked
       : total === 0 && audit.status !== "done"
         ? "activity"
@@ -459,7 +468,9 @@ function Body({ audit, slug }: { audit: PublicAudit; slug: string }) {
           onChange={(value) => setParams({ tab: value }, { replace: true })}
           tabs={[
             { value: "findings", label: "Findings", count: total },
-            { value: "proofs", label: "Proofs", ...(capsules ? { count: capsules.length } : {}) },
+            ...(audit.isOwner
+              ? [{ value: "proofs" as const, label: "Proofs", ...(capsules ? { count: capsules.length } : {}) }]
+              : []),
             { value: "buttons", label: "Buttons", ...(controls ? { count: controls.length } : {}) },
             { value: "pages", label: "Pages", count: audit.pagesFound },
             { value: "activity", label: "Activity" },

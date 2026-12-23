@@ -91,7 +91,7 @@ export function AuditForm() {
       />
       <p className="mt-3 min-h-10 px-1 text-sm text-ink-2">
         {mode === "watch"
-          ? "Opens your pages in a real browser and reports what breaks. Needs only the URL."
+          ? "Opens your pages in a real browser and reports what breaks. The security check runs too once you prove the site is yours."
           : "Does the same, then writes fixes and tests them on a copy of your repo."}
       </p>
       <Field

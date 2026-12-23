@@ -16,7 +16,7 @@ export default function Sites() {
           <h1 className="text-title">My sites</h1>
           <p className="mt-2 text-ink-2">Sites you added in this browser. They are not tied to an account.</p>
         </div>
-        <LinkButton href="/check" variant="primary">
+        <LinkButton href="/" variant="primary">
           <Plus aria-hidden className="size-4" /> Audit a new site
         </LinkButton>
       </div>

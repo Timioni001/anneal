@@ -18,7 +18,7 @@ import { LIMITS, type PageResult, type RawError } from "../../shared/types";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, type ActionCtx } from "../_generated/server";
-import { AuditError, createSentryClient, requireEnv, runPhase } from "./errors";
+import { AuditError, captureBackendError, createSentryClient, requireEnv, runPhase } from "./errors";
 import type { ProbeOutput } from "./probeRunner";
 import { resolveEventGroup, searchIssues, SentryApiError } from "./sentryApi";
 
@@ -236,13 +236,18 @@ async function sealSecurity(ctx: ActionCtx, audit: Doc<"audits">, security: read
     const capsule = buildSecurityCapsule(error, audit.origin, sandboxId, finishedAt, `${auditId}:${key}`);
     if (!capsule) continue;
     const findingId = idByKey.get(key);
-    await ctx.runAction(internal.node.sealing.sealFinding, {
-      auditId,
-      ...(findingId ? { findingId } : {}),
-      capsule,
-      forbidden: [],
-    });
-    sealed++;
+    try {
+      await ctx.runAction(internal.node.sealing.sealFinding, {
+        auditId,
+        ...(findingId ? { findingId } : {}),
+        capsule,
+        forbidden: [],
+      });
+      sealed++;
+    } catch (error) {
+      // The finding is already saved. A missing seal must not cost the owner the audit.
+      await captureBackendError(error, "sealing", auditId);
+    }
   }
   if (sealed > 0) {
     await ctx.runMutation(internal.pipeline.log, {

@@ -9,6 +9,7 @@ import Home from "./pages/home";
 import "./styles.css";
 
 const Check = lazy(() => import("./pages/check"));
+const Evolve = lazy(() => import("./pages/evolve"));
 const Evolution = lazy(() => import("./pages/evolution"));
 const Audit = lazy(() => import("./pages/audit"));
 const Finding = lazy(() => import("./pages/finding"));
@@ -24,6 +25,7 @@ function Pages() {
         <Switch>
           <Route path="/" component={Home} />
           <Route path="/check" component={Check} />
+          <Route path="/evolve" component={Evolve} />
           <Route path="/verify" component={Verify} />
           <Route path="/e/:slug">{({ slug }) => <Evolution slug={slug} />}</Route>
           <Route path="/sites" component={Sites} />

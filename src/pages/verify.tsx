@@ -29,40 +29,49 @@ function Verdict({ checked }: { checked: Checked }) {
   if (checked.kind === "idle") return null;
   if (checked.kind === "bad_json")
     return (
-      <Card className="flex items-start gap-3 border-rose-500/40 bg-rose-500/5">
-        <ShieldAlert className="mt-0.5 size-5 shrink-0 text-rose-400" />
+      <Card className="flex items-start gap-3 border-critical bg-del">
+        <ShieldAlert className="mt-0.5 size-5 shrink-0 text-critical" />
         <p className="text-ink-2">That is not a capsule. {checked.message}</p>
       </Card>
     );
-  const ok = checked.kind === "verified";
+  const intact = checked.kind === "verified";
+  // Anyone can seal a capsule with a key of their own, so only the published key makes it Anneal's.
+  const ok = intact && checked.byAnneal === true;
+  const unknown = intact && checked.byAnneal === null;
   const capsule = checked.sealed.capsule;
   return (
     <div className="flex flex-col gap-4">
       <Card
         className={cx(
           "flex items-start gap-3 border-l-4",
-          ok ? "border-steel bg-add" : "border-critical bg-del",
+          ok ? "border-steel bg-add" : unknown ? "border-line-2" : "border-critical bg-del",
         )}
       >
         {ok ? (
           <ShieldCheck className="mt-0.5 size-6 shrink-0 text-steel" />
         ) : (
-          <ShieldAlert className="mt-0.5 size-6 shrink-0 text-critical" />
+          <ShieldAlert className={cx("mt-0.5 size-6 shrink-0", unknown ? "text-ink-2" : "text-critical")} />
         )}
         <div className="flex flex-col gap-1">
-          <p className={cx("font-medium", ok ? "text-steel" : "text-critical")}>
-            {ok ? "Verified. This capsule is genuine and unchanged." : "This capsule did not verify."}
+          <p className={cx("font-medium", ok ? "text-steel" : unknown ? "text-ink" : "text-critical")}>
+            {ok
+              ? "Verified. Anneal issued this and nothing changed."
+              : unknown
+                ? "Unchanged since it was sealed. The signer is not confirmed."
+                : intact
+                  ? "Not issued by Anneal."
+                  : "This capsule did not verify."}
           </p>
-          {ok ? (
+          {intact ? (
             <p className="text-sm text-ink-2">
               {checked.byAnneal === true ? (
                 <span className="inline-flex items-center gap-1 text-steel">
-                  <BadgeCheck className="size-4" /> Signed by this Anneal deployment.
+                  <BadgeCheck className="size-4" /> Signed with the key Anneal publishes.
                 </span>
               ) : checked.byAnneal === false ? (
-                "The signature is valid, but the key is not this deployment's published key."
+                "The signature holds, but it was made with someone else's key."
               ) : (
-                "The signature is valid against the key inside the capsule."
+                "Anneal's published key could not be loaded. Connect to the internet to confirm who signed it."
               )}
             </p>
           ) : (
@@ -98,7 +107,7 @@ function Verdict({ checked }: { checked: Checked }) {
           </div>
         </dl>
         <div className="flex flex-col gap-2">
-          <span className="text-xs uppercase tracking-wide text-ink-3">How the break-in went</span>
+          <span className="text-xs uppercase tracking-wide text-ink-3">How to see it again</span>
           <ol className="flex flex-col gap-2">
             {capsule.replay.map((step, index) => (
               <li key={index} className="flex gap-3 text-sm">
@@ -141,18 +150,19 @@ export default function Verify() {
     if (!sealed) return { kind: "idle" };
     const result = verifySeal(sealed as SealedCapsule);
     if (!result.ok) return { kind: "failed", sealed, reason: result.reason };
-    const byAnneal = published ? published.publicKey.toLowerCase() === sealed.publicKey.toLowerCase() : null;
+    const byAnneal =
+      published === undefined ? null : published?.publicKey.toLowerCase() === sealed.publicKey.toLowerCase();
     return { kind: "verified", sealed, byAnneal };
   }, [sealed, text, published]);
 
   return (
-    <main className="shell mx-auto flex w-full max-w-3xl flex-col gap-6 py-10">
+    <div className="shell mx-auto flex w-full max-w-3xl flex-col gap-6 py-10">
       <header className="flex flex-col gap-2">
         <h1 className="text-title text-ink">Verify a proof</h1>
         <p className="max-w-prose text-ink-2">
-          Every confirmed break-in Anneal reports comes as a sealed capsule. Paste one below, or open its link, to
-          check for yourself that Anneal issued it and that not one byte has changed. This runs in your browser. It
-          needs no account and does not re-run the attack.
+          Every security finding Anneal confirms comes as a sealed capsule. Paste one below, or open its link, to check
+          for yourself that Anneal issued it and that not one byte has changed. This runs in your browser. It needs no
+          account and does not contact the audited site.
         </p>
       </header>
 
@@ -161,7 +171,9 @@ export default function Verify() {
         <textarea
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder={digest ? "Loaded from the link. Paste a capsule here to check a different one." : '{ "capsule": … }'}
+          placeholder={
+            digest ? "Loaded from the link. Paste a capsule here to check a different one." : '{ "capsule": … }'
+          }
           className="h-40 w-full resize-y rounded-xl border border-line bg-bg-2 p-3 font-mono text-xs text-ink-2 outline-none focus:border-ink-3"
           spellCheck={false}
         />
@@ -177,6 +189,6 @@ export default function Verify() {
       {digest && fetched === undefined && !text ? <p className="text-ink-3">Loading the capsule…</p> : null}
       {digest && fetched === null && !text ? <p className="text-ink-3">No capsule has that id.</p> : null}
       <Verdict checked={checked} />
-    </main>
+    </div>
   );
 }
